@@ -8,14 +8,18 @@
 
 <br />
 
-<a href="../../releases/latest/download/NexvoroLauncher.apk">
-  <img src="https://img.shields.io/badge/DOWNLOAD_APK-NexvoroLauncher.apk-00C853?style=for-the-badge&logo=android&logoColor=white" alt="Download NexvoroLauncher.apk" height="54" />
+<!-- APK_DOWNLOAD_BUTTON_START -->
+<a href="#how-to-get-the-apk">
+  <img src="https://img.shields.io/badge/BUILDING_APK-Wait_2--3_Min_Then_Refresh-FFA000?style=for-the-badge&logo=android&logoColor=white" alt="Building NexvoroLauncher.apk" height="54" />
 </a>
+<!-- APK_DOWNLOAD_BUTTON_END -->
 
 <br />
 <br />
 
-*Direct `.apk` download — Tap the green button above to download `NexvoroLauncher.apk` directly to your Android phone.*
+<!-- APK_DOWNLOAD_NOTE_START -->
+*GitHub is building your `NexvoroLauncher.apk` automatically. Wait 2–3 minutes, check the **Actions** tab for the green ✅ checkmark, then refresh this page to see the green **DOWNLOAD APK** button!*
+<!-- APK_DOWNLOAD_NOTE_END -->
 
 <br />
 
@@ -25,13 +29,11 @@
 
 ---
 
-### How to Install on Android (কিভাবে ইন্সটল করবেন)
+### How to Get the APK (কিভাবে APK ডাউনলোড ও ইন্সটল করবেন)
 
-1. Tap the green **DOWNLOAD APK** button above to download `NexvoroLauncher.apk`.
-   *(ওপরের সবুজ **DOWNLOAD APK** বাটনে ট্যাপ করে `NexvoroLauncher.apk` ডাউনলোড করুন।)*
-2. Open **ZArchiver** (or your phone's **Downloads** folder) and tap `NexvoroLauncher.apk`.
-   *(**ZArchiver** বা ফোনের **Download** ফোল্ডারে গিয়ে `NexvoroLauncher.apk` ফাইলটিতে ট্যাপ করুন।)*
-3. Tap **Install** (allow *Install unknown apps* if Android asks).
-   *(**Install** বাটনে ট্যাপ করুন—ফোন পারমিশন চাইলে Allow করে দিন।)*
-
-> **Note:** After pushing this project to GitHub for the first time, wait 2–3 minutes for the **Actions** build to finish (green checkmark ✅). Once complete, the green **DOWNLOAD APK** button above downloads `NexvoroLauncher.apk` directly!
+1. Open the **Actions** tab above and wait 2–3 minutes until **Build Nexvoro Launcher APK** shows a green checkmark ✅.
+   *(ওপরের **Actions** ট্যাবে গিয়ে ২–৩ মিনিট অপেক্ষা করুন যতক্ষণ না সবুজ টিক চিহ্ন ✅ আসে।)*
+2. Refresh this main page and tap the green **DOWNLOAD APK** button (or open **Releases** -> tap `NexvoroLauncher.apk`).
+   *(এই পেজটি রিফ্রেশ করে সবুজ **DOWNLOAD APK** বাটনে ট্যাপ করুন, অথবা **Releases** সেকশন থেকে `NexvoroLauncher.apk` নামান।)*
+3. Open **ZArchiver** (or **Downloads**), tap `NexvoroLauncher.apk`, and tap **Install**.
+   *(**ZArchiver** বা **Download** ফোল্ডারে গিয়ে `NexvoroLauncher.apk`-এ ট্যাপ করে **Install** করুন।)*

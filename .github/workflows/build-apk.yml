@@ -78,14 +78,48 @@ jobs:
               --notes "Download NexvoroLauncher.apk directly and tap Install in ZArchiver or Android Package Installer."
           fi
 
-      - name: Update README direct download link
+      - name: Update README with exact Play Store style Download APK button
         run: |
-          DIRECT_URL="https://github.com/${{ github.repository }}/releases/latest/download/NexvoroLauncher.apk"
-          if [ -f README.md ] && grep -q "../../releases/latest/download/NexvoroLauncher.apk" README.md; then
-            sed -i "s|../../releases/latest/download/NexvoroLauncher.apk|${DIRECT_URL}|g" README.md
+          DIRECT_URL="https://github.com/${{ github.repository }}/releases/download/latest-apk/NexvoroLauncher.apk"
+          RELEASES_URL="https://github.com/${{ github.repository }}/releases/tag/latest-apk"
+          if [ -f README.md ]; then
+            python3 - "$DIRECT_URL" "$RELEASES_URL" <<'PY'
+          import re, sys
+          direct_url, releases_url = sys.argv[1], sys.argv[2]
+          with open("README.md", "r", encoding="utf-8") as f:
+              content = f.read()
+          btn_block = (
+              "<!-- APK_DOWNLOAD_BUTTON_START -->\n"
+              f'<a href="{direct_url}">\n'
+              '  <img src="https://img.shields.io/badge/DOWNLOAD_APK-NexvoroLauncher.apk-00C853?style=for-the-badge&logo=android&logoColor=white" alt="Download NexvoroLauncher.apk" height="54" />\n'
+              "</a>\n"
+              "<!-- APK_DOWNLOAD_BUTTON_END -->"
+          )
+          note_block = (
+              "<!-- APK_DOWNLOAD_NOTE_START -->\n"
+              f'*Direct `.apk` ready — Tap the green button above (or open [Releases]({releases_url})) to download `NexvoroLauncher.apk` and install it in ZArchiver.*\n'
+              "<!-- APK_DOWNLOAD_NOTE_END -->"
+          )
+          content = re.sub(
+              r"<!-- APK_DOWNLOAD_BUTTON_START -->.*?<!-- APK_DOWNLOAD_BUTTON_END -->",
+              btn_block,
+              content,
+              flags=re.S,
+          )
+          content = re.sub(
+              r"<!-- APK_DOWNLOAD_NOTE_START -->.*?<!-- APK_DOWNLOAD_NOTE_END -->",
+              note_block,
+              content,
+              flags=re.S,
+          )
+          with open("README.md", "w", encoding="utf-8") as f:
+              f.write(content)
+          PY
             git config user.name "github-actions[bot]"
             git config user.email "github-actions[bot]@users.noreply.github.com"
             git add README.md
-            git commit -m "Link Play Store style Download APK button directly to latest release [skip ci]" || true
-            git push || true
+            if ! git diff --cached --quiet; then
+              git commit -m "Enable direct Play Store style APK download button [skip ci]" || true
+              git push || true
+            fi
           fi
