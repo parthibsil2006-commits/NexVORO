@@ -93,17 +93,24 @@ import com.google.firebase.auth.PhoneAuthOptions
 import com.google.firebase.auth.PhoneAuthProvider
 import com.google.firebase.auth.auth
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.withTimeout
 import java.util.concurrent.TimeUnit
 
 private fun resolveDefaultWebClientId(context: Context): String? {
-    val resId = context.resources.getIdentifier(
+    val primaryId = context.resources.getIdentifier(
         "default_web_client_id",
         "string",
         context.packageName
     )
+    val resId = if (primaryId != 0) {
+        primaryId
+    } else {
+        context.resources.getIdentifier("default_web_client_id", "string", "com.example")
+    }
     if (resId == 0) return null
     return runCatching { context.getString(resId) }
         .getOrNull()
@@ -140,7 +147,9 @@ fun attemptAutoSignIn(
         .build()
     scope.launch {
         try {
-            val cred = credentialManager.getCredential(context, request).credential
+            val cred = withTimeout(3_500L) {
+                credentialManager.getCredential(context, request).credential
+            }
             if (cred is CustomCredential && cred.type == TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
                 val token = GoogleIdTokenCredential.createFrom(cred.data).idToken
                 Firebase.auth.signInWithCredential(GoogleAuthProvider.getCredential(token, null)).await()
@@ -163,12 +172,12 @@ fun onGoogleSignInClicked(
     onAuthCancelled: () -> Unit = {}
 ) {
     if (FirebaseApp.getApps(context).isEmpty()) {
-        onAuthError("Firebase is not configured in this APK build. Add google-services.json (or GitHub Secret GOOGLE_SERVICES_JSON) and rebuild.")
+        onAuthError("Firebase is not configured in this APK build. Add GOOGLE_SERVICES_JSON and DEBUG_KEYSTORE_BASE64 in GitHub Secrets, rebuild, and reinstall.")
         return
     }
     val clientId = resolveDefaultWebClientId(context)
         ?: run {
-            onAuthError("Google Sign-In configuration missing: add app/google-services.json (or GitHub Secret GOOGLE_SERVICES_JSON) to enable login.")
+            onAuthError("Google Sign-In configuration missing: add GOOGLE_SERVICES_JSON in GitHub Secrets and rebuild.")
             return
         }
     val signInOption = GetSignInWithGoogleOption.Builder(serverClientId = clientId).build()
@@ -182,7 +191,9 @@ fun onGoogleSignInClicked(
                     onAuthError("Activity context required for Google Sign-In")
                     return@launch
                 }
-            val cred = credentialManager.getCredential(activity, request).credential
+            val cred = withTimeout(60_000L) {
+                credentialManager.getCredential(activity, request).credential
+            }
             if (cred is CustomCredential && cred.type == TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
                 val token = GoogleIdTokenCredential.createFrom(cred.data).idToken
                 Firebase.auth.signInWithCredential(GoogleAuthProvider.getCredential(token, null)).await()
@@ -190,6 +201,8 @@ fun onGoogleSignInClicked(
             } else {
                 onAuthError("Unexpected credential type received.")
             }
+        } catch (_: TimeoutCancellationException) {
+            onAuthError("Google Sign-In timed out. Please tap Sign in with Google again.")
         } catch (e: GetCredentialCancellationException) {
             Log.w("Auth", "Google Sign-In flow cancelled or dismissed: ${e.message}", e)
             onAuthCancelled()

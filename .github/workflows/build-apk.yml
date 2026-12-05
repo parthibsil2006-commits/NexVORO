@@ -61,13 +61,20 @@ jobs:
           GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
         run: |
           if [ -n "$GOOGLE_SERVICES_JSON" ]; then
-            TRIMMED="$(printf '%s' "$GOOGLE_SERVICES_JSON" | sed 's/^[[:space:]]*//')"
-            if [[ "$TRIMMED" == \{* ]]; then
-              printf '%s' "$GOOGLE_SERVICES_JSON" > app/google-services.json
-            else
-              printf '%s' "$GOOGLE_SERVICES_JSON" | tr -d '[:space:]' | base64 -d > app/google-services.json
-            fi
-            echo "Restored app/google-services.json ($(wc -c < app/google-services.json) bytes)"
+            python3 - <<'PY'
+          import base64, json, os
+          raw = os.environ["GOOGLE_SERVICES_JSON"].strip()
+          try:
+              parsed = json.loads(raw)
+              data = raw
+          except Exception:
+              decoded = base64.b64decode("".join(raw.split())).decode("utf-8").strip()
+              parsed = json.loads(decoded)
+              data = decoded
+          with open("app/google-services.json", "w", encoding="utf-8") as f:
+              f.write(data)
+          print(f"Restored valid app/google-services.json ({len(data)} bytes)")
+          PY
           elif [ -f app/google-services.json ]; then
             echo "Using repository app/google-services.json"
           else
