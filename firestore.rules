@@ -1,0 +1,357 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Default-deny global safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- GLOBAL PRIMITIVES ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    // Bootstrapped Super Admin (verified email only) + DB-backed admins collection
+    function isAdmin() {
+      return isSignedIn() && (
+        (request.auth.token.email == 'parthib.sil2006@gmail.com' && request.auth.token.email_verified == true) ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isValidPastOrNowTimestamp(ts) {
+      return ts is timestamp && ts <= request.time;
+    }
+
+    // --- ENTITY VALIDATION BLUEPRINTS ---
+
+    function isValidUserAccount(data) {
+      return data.keys().hasAll(['userId', 'displayName', 'email', 'role', 'accountStatus', 'discordLinked', 'createdAt', 'updatedAt']) &&
+             data.keys().hasOnly(['userId', 'displayName', 'email', 'role', 'accountStatus', 'minecraftUsername', 'minecraftUuid', 'discordLinked', 'createdAt', 'updatedAt']) &&
+             data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 60 &&
+             data.email is string && data.email.size() >= 3 && data.email.size() <= 120 &&
+             data.role in ['USER', 'SUPER_ADMIN'] &&
+             data.accountStatus in ['ACTIVE', 'SUSPENDED'] &&
+             (!('minecraftUsername' in data) || (data.minecraftUsername is string && data.minecraftUsername.size() <= 32)) &&
+             (!('minecraftUuid' in data) || (data.minecraftUuid is string && data.minecraftUuid.size() <= 64)) &&
+             data.discordLinked is bool &&
+             isValidPastOrNowTimestamp(data.createdAt) &&
+             isValidPastOrNowTimestamp(data.updatedAt);
+    }
+
+    function isValidAdminRole(data) {
+      return data.keys().hasAll(['uid', 'email', 'grantedBy', 'createdAt']) &&
+             data.keys().hasOnly(['uid', 'email', 'grantedBy', 'createdAt']) &&
+             data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128 &&
+             data.email is string && data.email.size() >= 3 && data.email.size() <= 120 &&
+             data.grantedBy is string && data.grantedBy.size() >= 1 && data.grantedBy.size() <= 128 &&
+             isValidPastOrNowTimestamp(data.createdAt);
+    }
+
+    function isValidAccessToken(data) {
+      return data.keys().hasAll(['userId', 'tokenHash', 'tokenPrefix', 'label', 'status', 'expiresAt', 'createdAt', 'updatedAt']) &&
+             data.keys().hasOnly(['userId', 'tokenHash', 'tokenPrefix', 'label', 'status', 'expiresAt', 'revokedBy', 'createdAt', 'updatedAt']) &&
+             data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.tokenHash is string && data.tokenHash.size() == 64 && data.tokenHash.matches('^[a-fA-F0-9]+$') &&
+             data.tokenPrefix is string && data.tokenPrefix.size() >= 4 && data.tokenPrefix.size() <= 16 &&
+             data.label is string && data.label.size() >= 1 && data.label.size() <= 50 &&
+             data.status in ['ACTIVE', 'REVOKED'] &&
+             data.expiresAt is timestamp &&
+             (!('revokedBy' in data) || (data.revokedBy is string && data.revokedBy.size() >= 1 && data.revokedBy.size() <= 128)) &&
+             isValidPastOrNowTimestamp(data.createdAt) &&
+             isValidPastOrNowTimestamp(data.updatedAt);
+    }
+
+    function isValidLauncherProfile(data) {
+      return data.keys().hasAll(['userId', 'name', 'minecraftVersion', 'modLoader', 'loaderVersion', 'javaVersion', 'ramMb', 'resolutionScale', 'renderer', 'jvmArgs', 'touchControlLayout', 'createdAt', 'updatedAt']) &&
+             data.keys().hasOnly(['userId', 'name', 'minecraftVersion', 'modLoader', 'loaderVersion', 'javaVersion', 'ramMb', 'resolutionScale', 'renderer', 'jvmArgs', 'touchControlLayout', 'createdAt', 'updatedAt']) &&
+             data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.name is string && data.name.size() >= 1 && data.name.size() <= 60 &&
+             data.minecraftVersion is string && data.minecraftVersion.size() >= 1 && data.minecraftVersion.size() <= 32 &&
+             data.modLoader in ['VANILLA', 'FABRIC', 'FORGE', 'NEOFORGE'] &&
+             data.loaderVersion is string && data.loaderVersion.size() <= 40 &&
+             data.javaVersion is int && data.javaVersion >= 8 && data.javaVersion <= 25 &&
+             data.ramMb is int && data.ramMb >= 512 && data.ramMb <= 16384 &&
+             data.resolutionScale is int && data.resolutionScale >= 50 && data.resolutionScale <= 100 &&
+             data.renderer in ['GL4ES', 'ZINK', 'ANGLE', 'MOBILEGLUES'] &&
+             data.jvmArgs is string && data.jvmArgs.size() <= 300 &&
+             data.touchControlLayout is string && data.touchControlLayout.size() <= 400 &&
+             isValidPastOrNowTimestamp(data.createdAt) &&
+             isValidPastOrNowTimestamp(data.updatedAt);
+    }
+
+    function isValidSavedServer(data) {
+      return data.keys().hasAll(['userId', 'name', 'address', 'port', 'category', 'crossPlaySupported', 'bedrockPort', 'notes', 'createdAt', 'updatedAt']) &&
+             data.keys().hasOnly(['userId', 'name', 'address', 'port', 'category', 'crossPlaySupported', 'bedrockPort', 'notes', 'createdAt', 'updatedAt']) &&
+             data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.name is string && data.name.size() >= 1 && data.name.size() <= 60 &&
+             data.address is string && data.address.size() >= 1 && data.address.size() <= 120 &&
+             data.port is int && data.port >= 1 && data.port <= 65535 &&
+             data.category in ['SURVIVAL', 'SMP', 'MINIGAMES', 'CROSSPLAY', 'PRIVATE'] &&
+             data.crossPlaySupported is bool &&
+             data.bedrockPort is int && data.bedrockPort >= 1 && data.bedrockPort <= 65535 &&
+             data.notes is string && data.notes.size() <= 200 &&
+             isValidPastOrNowTimestamp(data.createdAt) &&
+             isValidPastOrNowTimestamp(data.updatedAt);
+    }
+
+    function isValidLocalServerConfig(data) {
+      return data.keys().hasAll(['userId', 'name', 'software', 'minecraftVersion', 'port', 'maxPlayers', 'ramMb', 'gamemode', 'difficulty', 'onlineMode', 'rconHost', 'rconPort', 'motd', 'eulaAccepted', 'createdAt', 'updatedAt']) &&
+             data.keys().hasOnly(['userId', 'name', 'software', 'minecraftVersion', 'port', 'maxPlayers', 'ramMb', 'gamemode', 'difficulty', 'onlineMode', 'rconHost', 'rconPort', 'motd', 'eulaAccepted', 'createdAt', 'updatedAt']) &&
+             data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.name is string && data.name.size() >= 1 && data.name.size() <= 60 &&
+             data.software in ['PAPER', 'PURPUR', 'FABRIC'] &&
+             data.minecraftVersion is string && data.minecraftVersion.size() >= 1 && data.minecraftVersion.size() <= 32 &&
+             data.port is int && data.port >= 1024 && data.port <= 65535 &&
+             data.maxPlayers is int && data.maxPlayers >= 1 && data.maxPlayers <= 100 &&
+             data.ramMb is int && data.ramMb >= 512 && data.ramMb <= 8192 &&
+             data.gamemode in ['survival', 'creative', 'adventure'] &&
+             data.difficulty in ['peaceful', 'easy', 'normal', 'hard'] &&
+             data.onlineMode is bool &&
+             data.rconHost is string && data.rconHost.size() <= 120 &&
+             data.rconPort is int && data.rconPort >= 1 && data.rconPort <= 65535 &&
+             data.motd is string && data.motd.size() <= 120 &&
+             data.eulaAccepted is bool &&
+             isValidPastOrNowTimestamp(data.createdAt) &&
+             isValidPastOrNowTimestamp(data.updatedAt);
+    }
+
+    function isValidAnnouncement(data) {
+      return data.keys().hasAll(['title', 'message', 'priority', 'active', 'authorUid', 'createdAt', 'updatedAt']) &&
+             data.keys().hasOnly(['title', 'message', 'priority', 'active', 'authorUid', 'createdAt', 'updatedAt']) &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 100 &&
+             data.message is string && data.message.size() >= 1 && data.message.size() <= 500 &&
+             data.priority in ['INFO', 'UPDATE', 'CRITICAL'] &&
+             data.active is bool &&
+             data.authorUid is string && data.authorUid.size() >= 1 && data.authorUid.size() <= 128 &&
+             isValidPastOrNowTimestamp(data.createdAt) &&
+             isValidPastOrNowTimestamp(data.updatedAt);
+    }
+
+    function isValidAppSettings(data) {
+      return data.keys().hasAll(['maintenanceMode', 'maintenanceMessage', 'minMinecraftVersion', 'recommendedJavaVersion', 'allowNewTokens', 'privacyPolicyUrl', 'updatedBy', 'createdAt', 'updatedAt']) &&
+             data.keys().hasOnly(['maintenanceMode', 'maintenanceMessage', 'minMinecraftVersion', 'recommendedJavaVersion', 'allowNewTokens', 'privacyPolicyUrl', 'updatedBy', 'createdAt', 'updatedAt']) &&
+             data.maintenanceMode is bool &&
+             data.maintenanceMessage is string && data.maintenanceMessage.size() <= 200 &&
+             data.minMinecraftVersion is string && data.minMinecraftVersion.size() >= 1 && data.minMinecraftVersion.size() <= 32 &&
+             data.recommendedJavaVersion is int && data.recommendedJavaVersion >= 8 && data.recommendedJavaVersion <= 25 &&
+             data.allowNewTokens is bool &&
+             data.privacyPolicyUrl is string && data.privacyPolicyUrl.size() <= 300 &&
+             data.updatedBy is string && data.updatedBy.size() >= 1 && data.updatedBy.size() <= 128 &&
+             isValidPastOrNowTimestamp(data.createdAt) &&
+             isValidPastOrNowTimestamp(data.updatedAt);
+    }
+
+    function isValidAuditLog(data) {
+      return data.keys().hasAll(['adminUid', 'adminEmail', 'action', 'targetId', 'details', 'createdAt']) &&
+             data.keys().hasOnly(['adminUid', 'adminEmail', 'action', 'targetId', 'details', 'createdAt']) &&
+             data.adminUid is string && data.adminUid.size() >= 1 && data.adminUid.size() <= 128 &&
+             data.adminEmail is string && data.adminEmail.size() >= 3 && data.adminEmail.size() <= 120 &&
+             data.action is string && data.action.size() >= 1 && data.action.size() <= 60 &&
+             data.targetId is string && data.targetId.size() <= 128 &&
+             data.details is string && data.details.size() >= 1 && data.details.size() <= 400 &&
+             isValidPastOrNowTimestamp(data.createdAt);
+    }
+
+    // --- COLLECTION RULES ---
+
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (request.auth.uid == userId || isAdmin());
+      allow list: if isAdmin();
+
+      allow create: if isSignedIn() &&
+                       isValidId(userId) &&
+                       isValidUserAccount(incoming()) &&
+                       request.auth.uid == userId &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().role == 'USER' &&
+                       incoming().accountStatus == 'ACTIVE';
+
+      allow update: if isSignedIn() &&
+                       isValidId(userId) &&
+                       isValidUserAccount(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().email == existing().email &&
+                       incoming().createdAt == existing().createdAt && (
+                         (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'role', 'accountStatus', 'updatedAt'])) ||
+                         (request.auth.uid == userId && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'minecraftUsername', 'minecraftUuid', 'discordLinked', 'updatedAt']))
+                       );
+
+      allow delete: if isAdmin() && isValidId(userId);
+
+      // User's Minecraft Launcher Profiles
+      match /profiles/{profileId} {
+        allow get: if isOwner(userId) && isValidId(profileId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(profileId) &&
+                         isValidLauncherProfile(incoming()) &&
+                         incoming().userId == request.auth.uid;
+
+        allow update: if isOwner(userId) &&
+                         isValidId(profileId) &&
+                         isValidLauncherProfile(incoming()) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['name', 'minecraftVersion', 'modLoader', 'loaderVersion', 'javaVersion', 'ramMb', 'resolutionScale', 'renderer', 'jvmArgs', 'touchControlLayout', 'updatedAt']);
+
+        allow delete: if isOwner(userId) && isValidId(profileId);
+      }
+
+      // User's Saved Multiplayer Servers
+      match /servers/{serverId} {
+        allow get: if isOwner(userId) && isValidId(serverId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(serverId) &&
+                         isValidSavedServer(incoming()) &&
+                         incoming().userId == request.auth.uid;
+
+        allow update: if isOwner(userId) &&
+                         isValidId(serverId) &&
+                         isValidSavedServer(incoming()) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['name', 'address', 'port', 'category', 'crossPlaySupported', 'bedrockPort', 'notes', 'updatedAt']);
+
+        allow delete: if isOwner(userId) && isValidId(serverId);
+      }
+
+      // User's Local/Remote Managed Server Configs
+      match /localServers/{serverId} {
+        allow get: if isOwner(userId) && isValidId(serverId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(serverId) &&
+                         isValidLocalServerConfig(incoming()) &&
+                         incoming().userId == request.auth.uid;
+
+        allow update: if isOwner(userId) &&
+                         isValidId(serverId) &&
+                         isValidLocalServerConfig(incoming()) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['name', 'software', 'minecraftVersion', 'port', 'maxPlayers', 'ramMb', 'gamemode', 'difficulty', 'onlineMode', 'rconHost', 'rconPort', 'motd', 'eulaAccepted', 'updatedAt']);
+
+        allow delete: if isOwner(userId) && isValidId(serverId);
+      }
+    }
+
+    // Authoritative Super Admin registry
+    match /admins/{adminUid} {
+      allow get: if isSignedIn() && isValidId(adminUid) && (request.auth.uid == adminUid || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isAdmin() && isValidId(adminUid) && isValidAdminRole(incoming()) && incoming().uid == adminUid;
+      allow update: if false;
+      allow delete: if isAdmin() && isValidId(adminUid);
+    }
+
+    // Daily 24-hour Nexvoro access tokens (hashed only)
+    match /accessTokens/{tokenId} {
+      allow get: if isSignedIn() && isValidId(tokenId) && (existing().userId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
+
+      allow create: if isSignedIn() &&
+                       isValidId(tokenId) &&
+                       isValidAccessToken(incoming()) &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().status == 'ACTIVE' &&
+                       !('revokedBy' in incoming()) &&
+                       incoming().expiresAt > request.time &&
+                       incoming().expiresAt <= request.time + duration.value(25, 'h');
+
+      // Terminal State Locking: only ACTIVE -> REVOKED transition allowed
+      allow update: if isSignedIn() &&
+                       isValidId(tokenId) &&
+                       isValidAccessToken(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().tokenHash == existing().tokenHash &&
+                       incoming().tokenPrefix == existing().tokenPrefix &&
+                       incoming().label == existing().label &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().expiresAt == existing().expiresAt &&
+                       existing().status == 'ACTIVE' &&
+                       incoming().status == 'REVOKED' &&
+                       incoming().revokedBy == request.auth.uid &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['status', 'revokedBy', 'updatedAt']) &&
+                       (existing().userId == request.auth.uid || isAdmin());
+
+      allow delete: if isAdmin() && isValidId(tokenId);
+    }
+
+    // Announcements (Super Admin write; signed-in users query active==true)
+    match /announcements/{announcementId} {
+      allow get: if isSignedIn() && isValidId(announcementId) && (existing().active == true || isAdmin());
+      allow list: if isSignedIn() && (existing().active == true || isAdmin());
+
+      allow create: if isAdmin() &&
+                       isValidId(announcementId) &&
+                       isValidAnnouncement(incoming()) &&
+                       incoming().authorUid == request.auth.uid;
+
+      allow update: if isAdmin() &&
+                       isValidId(announcementId) &&
+                       isValidAnnouncement(incoming()) &&
+                       incoming().authorUid == existing().authorUid &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['title', 'message', 'priority', 'active', 'updatedAt']);
+
+      allow delete: if isAdmin() && isValidId(announcementId);
+    }
+
+    // Global App Settings (singleton document "global")
+    match /appSettings/{settingId} {
+      allow get: if isSignedIn() && settingId == 'global';
+      allow list: if false;
+
+      allow create: if isAdmin() &&
+                       settingId == 'global' &&
+                       isValidAppSettings(incoming()) &&
+                       incoming().updatedBy == request.auth.uid;
+
+      allow update: if isAdmin() &&
+                       settingId == 'global' &&
+                       isValidAppSettings(incoming()) &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().updatedBy == request.auth.uid &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['maintenanceMode', 'maintenanceMessage', 'minMinecraftVersion', 'recommendedJavaVersion', 'allowNewTokens', 'privacyPolicyUrl', 'updatedBy', 'updatedAt']);
+
+      allow delete: if false;
+    }
+
+    // Immutable Super Admin Audit Logs
+    match /auditLogs/{logId} {
+      allow get: if isAdmin() && isValidId(logId);
+      allow list: if isAdmin();
+
+      allow create: if isAdmin() &&
+                       isValidId(logId) &&
+                       isValidAuditLog(incoming()) &&
+                       incoming().adminUid == request.auth.uid;
+
+      allow update, delete: if false;
+    }
+  }
+}

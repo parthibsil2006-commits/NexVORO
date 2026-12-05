@@ -1,0 +1,198 @@
+{
+  "entities": {
+    "UserAccount": {
+      "title": "UserAccount",
+      "description": "Nexvoro user account profile, role, account status, and linked Minecraft/Discord metadata.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID owning this account." },
+        "displayName": { "type": "string", "description": "User display name (1-60 chars)." },
+        "email": { "type": "string", "description": "Authenticated Google account email (PII, owner/admin only)." },
+        "role": { "type": "string", "enum": ["USER", "SUPER_ADMIN"], "description": "Account role; server-enforced." },
+        "accountStatus": { "type": "string", "enum": ["ACTIVE", "SUSPENDED"], "description": "Account status managed by Super Admin." },
+        "minecraftUsername": { "type": "string", "description": "Optional verified Minecraft Java username." },
+        "minecraftUuid": { "type": "string", "description": "Optional verified Minecraft Java UUID." },
+        "discordLinked": { "type": "boolean", "description": "Whether Discord OAuth verification was completed." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp set via FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp set via FieldValue.serverTimestamp()." }
+      },
+      "required": ["userId", "displayName", "email", "role", "accountStatus", "discordLinked", "createdAt", "updatedAt"]
+    },
+    "AdminRole": {
+      "title": "AdminRole",
+      "description": "Authoritative RBAC document granting Super Admin privileges.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "description": "Admin Firebase Auth UID." },
+        "email": { "type": "string", "description": "Admin verified email." },
+        "grantedBy": { "type": "string", "description": "UID of admin who granted role." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp set via FieldValue.serverTimestamp()." }
+      },
+      "required": ["uid", "email", "grantedBy", "createdAt"]
+    },
+    "AccessToken": {
+      "title": "AccessToken",
+      "description": "Daily 24-hour Nexvoro access token record storing only SHA-256 hash and expiry metadata.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner Firebase Auth UID." },
+        "tokenHash": { "type": "string", "description": "SHA-256 hex digest of token (never plaintext)." },
+        "tokenPrefix": { "type": "string", "description": "Safe display prefix (e.g. NXV-4A1B)." },
+        "label": { "type": "string", "description": "Device or session label." },
+        "status": { "type": "string", "enum": ["ACTIVE", "REVOKED"], "description": "Token lifecycle state." },
+        "expiresAt": { "type": "string", "format": "date-time", "description": "24-hour expiry timestamp." },
+        "revokedBy": { "type": "string", "description": "Optional UID that revoked this token." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp set via FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp set via FieldValue.serverTimestamp()." }
+      },
+      "required": ["userId", "tokenHash", "tokenPrefix", "label", "status", "expiresAt", "createdAt", "updatedAt"]
+    },
+    "LauncherProfile": {
+      "title": "LauncherProfile",
+      "description": "Minecraft Java launcher installation profile, JVM settings, and touch control layout.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner Firebase Auth UID." },
+        "name": { "type": "string", "description": "Profile name." },
+        "minecraftVersion": { "type": "string", "description": "Minecraft Java version ID (e.g. 1.21.4)." },
+        "modLoader": { "type": "string", "enum": ["VANILLA", "FABRIC", "FORGE", "NEOFORGE"], "description": "Selected mod loader." },
+        "loaderVersion": { "type": "string", "description": "Selected mod loader version string." },
+        "javaVersion": { "type": "integer", "description": "Required Java major version (8-25)." },
+        "ramMb": { "type": "integer", "description": "Allocated RAM in MB (512-16384)." },
+        "resolutionScale": { "type": "integer", "description": "Render resolution percentage (50-100)." },
+        "renderer": { "type": "string", "enum": ["GL4ES", "ZINK", "ANGLE", "MOBILEGLUES"], "description": "Graphics renderer backend." },
+        "jvmArgs": { "type": "string", "description": "Custom JVM launch flags." },
+        "touchControlLayout": { "type": "string", "description": "Serialized touch control preset/mapping." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp." }
+      },
+      "required": ["userId", "name", "minecraftVersion", "modLoader", "loaderVersion", "javaVersion", "ramMb", "resolutionScale", "renderer", "jvmArgs", "touchControlLayout", "createdAt", "updatedAt"]
+    },
+    "SavedServer": {
+      "title": "SavedServer",
+      "description": "Saved Minecraft Java multiplayer server entry with cross-play metadata.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner Firebase Auth UID." },
+        "name": { "type": "string", "description": "Display name of the server." },
+        "address": { "type": "string", "description": "Hostname or IP address." },
+        "port": { "type": "integer", "description": "Java TCP port (1-65535)." },
+        "category": { "type": "string", "enum": ["SURVIVAL", "SMP", "MINIGAMES", "CROSSPLAY", "PRIVATE"], "description": "Server organization category." },
+        "crossPlaySupported": { "type": "boolean", "description": "Whether the server runs Geyser/Floodgate." },
+        "bedrockPort": { "type": "integer", "description": "Bedrock UDP port if Geyser is enabled (default 19132)." },
+        "notes": { "type": "string", "description": "Optional notes or rules." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp." }
+      },
+      "required": ["userId", "name", "address", "port", "category", "crossPlaySupported", "bedrockPort", "notes", "createdAt", "updatedAt"]
+    },
+    "LocalServerConfig": {
+      "title": "LocalServerConfig",
+      "description": "Managed Paper/Purpur/Fabric server configuration and RCON endpoint metadata.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner Firebase Auth UID." },
+        "name": { "type": "string", "description": "Server profile name." },
+        "software": { "type": "string", "enum": ["PAPER", "PURPUR", "FABRIC"], "description": "Server software." },
+        "minecraftVersion": { "type": "string", "description": "Target Minecraft Java version." },
+        "port": { "type": "integer", "description": "Server port (1024-65535)." },
+        "maxPlayers": { "type": "integer", "description": "Max player slots (1-100)." },
+        "ramMb": { "type": "integer", "description": "Configured heap size in MB (512-8192)." },
+        "gamemode": { "type": "string", "enum": ["survival", "creative", "adventure"], "description": "Default gamemode." },
+        "difficulty": { "type": "string", "enum": ["peaceful", "easy", "normal", "hard"], "description": "Server difficulty." },
+        "onlineMode": { "type": "boolean", "description": "Mojang authentication enforcement." },
+        "rconHost": { "type": "string", "description": "Optional LAN/Cloud RCON host." },
+        "rconPort": { "type": "integer", "description": "Optional RCON TCP port (default 25575)." },
+        "motd": { "type": "string", "description": "Server Message of the Day." },
+        "eulaAccepted": { "type": "boolean", "description": "User accepted Mojang Minecraft EULA." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp." }
+      },
+      "required": ["userId", "name", "software", "minecraftVersion", "port", "maxPlayers", "ramMb", "gamemode", "difficulty", "onlineMode", "rconHost", "rconPort", "motd", "eulaAccepted", "createdAt", "updatedAt"]
+    },
+    "Announcement": {
+      "title": "Announcement",
+      "description": "Global announcement published by Super Admins.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "description": "Announcement headline." },
+        "message": { "type": "string", "description": "Announcement body." },
+        "priority": { "type": "string", "enum": ["INFO", "UPDATE", "CRITICAL"], "description": "Severity level." },
+        "active": { "type": "boolean", "description": "Whether visible to regular users." },
+        "authorUid": { "type": "string", "description": "Admin UID who created it." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp." }
+      },
+      "required": ["title", "message", "priority", "active", "authorUid", "createdAt", "updatedAt"]
+    },
+    "AppSettings": {
+      "title": "AppSettings",
+      "description": "Global application settings controlled by Super Admins.",
+      "type": "object",
+      "properties": {
+        "maintenanceMode": { "type": "boolean", "description": "Global maintenance banner toggle." },
+        "maintenanceMessage": { "type": "string", "description": "Maintenance notice text." },
+        "minMinecraftVersion": { "type": "string", "description": "Recommended minimum Minecraft version." },
+        "recommendedJavaVersion": { "type": "integer", "description": "Recommended Java version." },
+        "allowNewTokens": { "type": "boolean", "description": "Whether users can mint new 24h access tokens." },
+        "privacyPolicyUrl": { "type": "string", "description": "External privacy policy URL." },
+        "updatedBy": { "type": "string", "description": "Admin UID who last edited settings." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp." }
+      },
+      "required": ["maintenanceMode", "maintenanceMessage", "minMinecraftVersion", "recommendedJavaVersion", "allowNewTokens", "privacyPolicyUrl", "updatedBy", "createdAt", "updatedAt"]
+    },
+    "AuditLog": {
+      "title": "AuditLog",
+      "description": "Immutable Super Admin audit log entry.",
+      "type": "object",
+      "properties": {
+        "adminUid": { "type": "string", "description": "Admin Firebase Auth UID." },
+        "adminEmail": { "type": "string", "description": "Admin email." },
+        "action": { "type": "string", "description": "Action identifier (e.g. REVOKE_TOKEN, UPDATE_SETTINGS)." },
+        "targetId": { "type": "string", "description": "Affected resource ID." },
+        "details": { "type": "string", "description": "Human-readable audit details." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp." }
+      },
+      "required": ["adminUid", "adminEmail", "action", "targetId", "details", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserAccount" },
+      "description": "Per-user Nexvoro account profile (owner + Super Admin access)."
+    },
+    "/admins/{adminUid}": {
+      "schema": { "$ref": "#/entities/AdminRole" },
+      "description": "Super Admin role registry."
+    },
+    "/accessTokens/{tokenId}": {
+      "schema": { "$ref": "#/entities/AccessToken" },
+      "description": "24-hour Nexvoro access tokens (hashed, owner + Super Admin access)."
+    },
+    "/users/{userId}/profiles/{profileId}": {
+      "schema": { "$ref": "#/entities/LauncherProfile" },
+      "description": "User's saved Minecraft Java launcher profiles."
+    },
+    "/users/{userId}/servers/{serverId}": {
+      "schema": { "$ref": "#/entities/SavedServer" },
+      "description": "User's saved Minecraft multiplayer server list."
+    },
+    "/users/{userId}/localServers/{serverId}": {
+      "schema": { "$ref": "#/entities/LocalServerConfig" },
+      "description": "User's managed Paper/Purpur/Fabric server configurations."
+    },
+    "/announcements/{announcementId}": {
+      "schema": { "$ref": "#/entities/Announcement" },
+      "description": "Global announcements managed by Super Admins."
+    },
+    "/appSettings/{settingId}": {
+      "schema": { "$ref": "#/entities/AppSettings" },
+      "description": "Global launcher settings document (global)."
+    },
+    "/auditLogs/{logId}": {
+      "schema": { "$ref": "#/entities/AuditLog" },
+      "description": "Immutable Super Admin audit trail."
+    }
+  }
+}
