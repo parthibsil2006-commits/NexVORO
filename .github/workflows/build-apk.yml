@@ -2,7 +2,7 @@ name: Build Nexvoro Launcher APK
 
 on:
   push:
-    tags-ignore:
+    branches:
       - '**'
   workflow_dispatch:
 
@@ -51,8 +51,12 @@ jobs:
 
       - name: Build Nexvoro Launcher APK
         run: |
-          chmod +x gradlew
-          ./gradlew :app:assembleDebug --no-daemon
+          if [ -f ./gradlew ]; then
+            chmod +x gradlew
+            ./gradlew :app:assembleDebug --no-daemon
+          else
+            gradle :app:assembleDebug --no-daemon
+          fi
 
       - name: Rename ready-to-install APK
         run: cp app/build/outputs/apk/debug/app-debug.apk NexvoroLauncher.apk
