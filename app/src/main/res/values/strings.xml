@@ -4,6 +4,8 @@
     <string name="brand_subtitle">MINECRAFT JAVA EDITION COMPANION &amp; LAUNCHER MANAGER</string>
     <string name="mojang_disclaimer">Not an official Minecraft product. Not approved by or associated with Mojang or Microsoft.</string>
     <string name="sign_in_google">Sign in with Google</string>
+    <string name="auth_or_divider">OR</string>
+    <string name="sign_in_phone_otp">Sign in with Mobile Number (OTP)</string>
     <string name="nav_launcher">Launcher</string>
     <string name="nav_servers">Multiplayer</string>
     <string name="nav_mods">Mods &amp; Packs</string>

@@ -80,8 +80,10 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.data.auth.MicrosoftAuthService
+import com.example.data.device.ApkPackageExporter
 import com.example.data.device.DeviceTelemetryAndPackInspector
 import com.example.data.firebase.NexvoroFirestoreRepository
+import com.example.data.minecraft.GameEngineManager
 import com.example.data.minecraft.MinecraftMetadataService
 import com.example.data.network.MinecraftServerPinger
 import com.example.data.security.SecureTokenVault
@@ -181,6 +183,8 @@ private fun NexvoroAuthenticatedShell(currentUserId: String) {
                     serverPinger = MinecraftServerPinger(),
                     tokenVault = SecureTokenVault(app),
                     deviceInspector = DeviceTelemetryAndPackInspector(app),
+                    gameEngineManager = GameEngineManager(app),
+                    apkExporter = ApkPackageExporter(app),
                     currentUserId = currentUserId
                 )
             }
@@ -256,7 +260,16 @@ private fun NexvoroAuthenticatedShell(currentUserId: String) {
                     topBar = { NexvoroTopBar(isAdmin = isAdmin) }
                 ) { innerPadding ->
                     Box(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
-                        DestinationHost(selectedTab, viewModel, { selectedTab = NexvoroDestination.HUB }, performSignOut)
+                        DestinationHost(
+                            selectedTab = selectedTab,
+                            viewModel = viewModel,
+                            onNavigateToHub = { selectedTab = NexvoroDestination.HUB },
+                            onNavigateToApkGuide = {
+                                viewModel.requestHubSection("RELEASE")
+                                selectedTab = NexvoroDestination.HUB
+                            },
+                            onSignOut = performSignOut
+                        )
                     }
                 }
             }
@@ -304,7 +317,16 @@ private fun NexvoroAuthenticatedShell(currentUserId: String) {
                 }
             ) { innerPadding ->
                 Box(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
-                    DestinationHost(selectedTab, viewModel, { selectedTab = NexvoroDestination.HUB }, performSignOut)
+                    DestinationHost(
+                        selectedTab = selectedTab,
+                        viewModel = viewModel,
+                        onNavigateToHub = { selectedTab = NexvoroDestination.HUB },
+                        onNavigateToApkGuide = {
+                            viewModel.requestHubSection("RELEASE")
+                            selectedTab = NexvoroDestination.HUB
+                        },
+                        onSignOut = performSignOut
+                    )
                 }
             }
         }
@@ -316,10 +338,15 @@ private fun DestinationHost(
     selectedTab: NexvoroDestination,
     viewModel: NexvoroViewModel,
     onNavigateToHub: () -> Unit,
+    onNavigateToApkGuide: () -> Unit,
     onSignOut: () -> Unit
 ) {
     when (selectedTab) {
-        NexvoroDestination.LAUNCHER -> LauncherScreen(viewModel, onNavigateToAccountHub = onNavigateToHub)
+        NexvoroDestination.LAUNCHER -> LauncherScreen(
+            viewModel = viewModel,
+            onNavigateToAccountHub = onNavigateToHub,
+            onNavigateToApkGuide = onNavigateToApkGuide
+        )
         NexvoroDestination.MULTIPLAYER -> MultiplayerScreen(viewModel)
         NexvoroDestination.MODS -> ModsScreen(viewModel)
         NexvoroDestination.SERVER_NODE -> ServerManagerScreen(viewModel)
@@ -343,7 +370,7 @@ private fun NexvoroTopBar(isAdmin: Boolean) {
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Image(
-                    painter = painterResource(id = R.drawable.img_nexvoro_icon_1796490414265),
+                    painter = painterResource(id = R.drawable.img_nexvoro_icon_1796494226682),
                     contentDescription = stringResource(R.string.cd_nexvoro_logo),
                     contentScale = ContentScale.Crop,
                     modifier = Modifier

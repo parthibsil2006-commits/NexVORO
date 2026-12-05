@@ -39,6 +39,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
+import androidx.compose.material.icons.filled.Download
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -74,6 +76,10 @@ fun ModsScreen(viewModel: NexvoroViewModel) {
     val importedPacks by viewModel.importedPacks.collectAsStateWithLifecycle()
     val profilesState by viewModel.profiles.collectAsStateWithLifecycle()
     val selectedProfileId by viewModel.selectedProfileId.collectAsStateWithLifecycle()
+    val engineProgress by viewModel.engineDownloadProgress.collectAsStateWithLifecycle()
+    val installedMods by viewModel.installedMods.collectAsStateWithLifecycle()
+    val installedResourcePacks by viewModel.installedResourcePacks.collectAsStateWithLifecycle()
+    val installedShaderPacks by viewModel.installedShaderPacks.collectAsStateWithLifecycle()
 
     val activeProfile = (profilesState as? UiState.Success)?.data?.let { list ->
         list.firstOrNull { it.id == selectedProfileId } ?: list.firstOrNull()
@@ -127,9 +133,58 @@ fun ModsScreen(viewModel: NexvoroViewModel) {
         item {
             NexvoroSectionHeader(
                 title = "Mods, Packs & Shaders",
-                subtitle = "Live Modrinth v2 API + zero-permission SAF archive inspector",
+                subtitle = "Live Modrinth v2 API + direct installer + SAF inspector",
                 icon = Icons.Default.Extension
             )
+        }
+
+        if (engineProgress.active) {
+            item {
+                NexvoroGlassCard(glowAccent = true, accentColor = NexvoroElectricBlue) {
+                    Text(engineProgress.title, style = MaterialTheme.typography.titleSmall, color = NexvoroElectricBlue)
+                    if (engineProgress.totalBytes > 0L) {
+                        LinearProgressIndicator(
+                            progress = { engineProgress.fraction },
+                            modifier = Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp))
+                        )
+                    } else {
+                        LinearProgressIndicator(
+                            modifier = Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp))
+                        )
+                    }
+                    Text(engineProgress.statusText, style = MaterialTheme.typography.labelSmall)
+                }
+            }
+        }
+
+        val allInstalled = installedMods + installedResourcePacks + installedShaderPacks
+        if (allInstalled.isNotEmpty()) {
+            item {
+                NexvoroGlassCard(glowAccent = true, accentColor = NexvoroEmerald) {
+                    Text("Installed on Device (${allInstalled.size})", style = MaterialTheme.typography.titleMedium)
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        allInstalled.take(12).forEach { file ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(file.name, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text(
+                                        "${file.category.uppercase()} • ${file.sizeBytes / 1024} KB",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = NexvoroEmerald
+                                    )
+                                }
+                                IconButton(onClick = { viewModel.deleteInstalledEngineFile(file.absolutePath) }) {
+                                    Icon(Icons.Default.Delete, contentDescription = "Delete installed file", tint = NexvoroCrimson)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
         }
 
         // Local SAF Import + Compatibility Scanner + Backup/Restore Card
@@ -372,20 +427,36 @@ fun ModsScreen(viewModel: NexvoroViewModel) {
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 NexvoroStatusBadge(proj.projectType.uppercase(), NexvoroCyberPurple, showDot = false)
-                                OutlinedButton(
-                                    onClick = {
-                                        val pathSeg = when (proj.projectType) {
-                                            "resourcepack" -> "resourcepack"
-                                            "shader" -> "shader"
-                                            else -> "mod"
+                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    OutlinedButton(
+                                        onClick = {
+                                            val pathSeg = when (proj.projectType) {
+                                                "resourcepack" -> "resourcepack"
+                                                "shader" -> "shader"
+                                                else -> "mod"
+                                            }
+                                            val url = "https://modrinth.com/$pathSeg/${proj.slug}"
+                                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
                                         }
-                                        val url = "https://modrinth.com/$pathSeg/${proj.slug}"
-                                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                                    ) {
+                                        Icon(Icons.Default.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Spacer(Modifier.width(4.dp))
+                                        Text("Page")
                                     }
-                                ) {
-                                    Icon(Icons.Default.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
-                                    Spacer(Modifier.width(6.dp))
-                                    Text("Open Official Page")
+                                    Button(
+                                        onClick = {
+                                            viewModel.installModrinthFile(
+                                                project = proj,
+                                                mcVersion = activeProfile?.minecraftVersion,
+                                                modLoader = selectedLoader
+                                            )
+                                        },
+                                        enabled = !engineProgress.active
+                                    ) {
+                                        Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Spacer(Modifier.width(4.dp))
+                                        Text("Install")
+                                    }
                                 }
                             }
                         }

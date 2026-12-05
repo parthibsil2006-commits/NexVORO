@@ -79,7 +79,12 @@ class NexvoroFirestoreRepository(
                     ?: UserAccount(id = uid, userId = uid, displayName = user.displayName ?: "Player", email = user.email ?: "")
                 Result.success(account)
             } else {
-                val safeName = (user.displayName?.takeIf { it.isNotBlank() } ?: user.email?.substringBefore("@") ?: "NexvoroPlayer").take(60)
+                val safeName = (
+                    user.displayName?.takeIf { it.isNotBlank() }
+                        ?: user.email?.substringBefore("@")?.takeIf { it.isNotBlank() }
+                        ?: user.phoneNumber?.takeIf { it.isNotBlank() }
+                        ?: "NexvoroPlayer"
+                    ).take(60)
                 val safeEmail = (user.email?.takeIf { it.length >= 3 } ?: "$uid@nexvoro.local").take(120)
                 val payload = mapOf(
                     "userId" to uid,

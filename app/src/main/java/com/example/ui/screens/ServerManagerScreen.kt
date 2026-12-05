@@ -41,6 +41,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -81,6 +82,8 @@ fun ServerManagerScreen(viewModel: NexvoroViewModel) {
     val serverBuilds by viewModel.serverBuilds.collectAsStateWithLifecycle()
     val consoleLines by viewModel.rconConsoleLines.collectAsStateWithLifecycle()
     val rconBusy by viewModel.rconBusy.collectAsStateWithLifecycle()
+    val engineProgress by viewModel.engineDownloadProgress.collectAsStateWithLifecycle()
+    val installedServerJars by viewModel.installedServerJars.collectAsStateWithLifecycle()
 
     val savedConfigs = (configsState as? UiState.Success)?.data.orEmpty()
 
@@ -149,6 +152,20 @@ fun ServerManagerScreen(viewModel: NexvoroViewModel) {
                     }
                 }
             )
+        }
+
+        if (engineProgress.active) {
+            item {
+                NexvoroGlassCard(glowAccent = true, accentColor = NexvoroElectricBlue) {
+                    Text(engineProgress.title, style = MaterialTheme.typography.titleSmall, color = NexvoroElectricBlue)
+                    if (engineProgress.totalBytes > 0L) {
+                        LinearProgressIndicator(progress = { engineProgress.fraction }, modifier = Modifier.fillMaxWidth().height(8.dp))
+                    } else {
+                        LinearProgressIndicator(modifier = Modifier.fillMaxWidth().height(8.dp))
+                    }
+                    Text(engineProgress.statusText, style = MaterialTheme.typography.labelSmall)
+                }
+            }
         }
 
         // Honest Android Local vs Cloud Hosting Disclosure
@@ -399,6 +416,33 @@ fun ServerManagerScreen(viewModel: NexvoroViewModel) {
                         Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(6.dp))
                         Text("Export .properties")
+                    }
+                }
+
+                OutlinedButton(
+                    onClick = { viewModel.downloadServerJarFiles(activeDraft) },
+                    enabled = !engineProgress.active,
+                    border = BorderStroke(1.dp, NexvoroCyberPurple),
+                    modifier = Modifier.fillMaxWidth().height(48.dp).testTag("download_server_jar_button")
+                ) {
+                    Icon(Icons.Default.Download, contentDescription = null, tint = NexvoroCyberPurple)
+                    Spacer(Modifier.width(8.dp))
+                    Text("Download Official $software $mcVersion Server JAR")
+                }
+
+                if (installedServerJars.isNotEmpty()) {
+                    Text("Downloaded Server Files (${installedServerJars.size})", style = MaterialTheme.typography.labelLarge)
+                    installedServerJars.forEach { file ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text("${file.name} (${file.sizeBytes / (1024 * 1024)} MB)", style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+                            IconButton(onClick = { viewModel.deleteInstalledEngineFile(file.absolutePath) }) {
+                                Icon(Icons.Default.Delete, contentDescription = "Delete downloaded server file", tint = NexvoroCrimson)
+                            }
+                        }
                     }
                 }
             }

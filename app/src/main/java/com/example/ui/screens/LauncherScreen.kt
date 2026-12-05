@@ -75,6 +75,17 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.layout.offset
+import androidx.compose.material.icons.filled.Launch
+import androidx.compose.material.icons.filled.OpenInNew
+import androidx.compose.material.icons.filled.TouchApp
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
 import com.example.data.model.LauncherProfile
@@ -97,7 +108,8 @@ import kotlin.math.roundToInt
 @Composable
 fun LauncherScreen(
     viewModel: NexvoroViewModel,
-    onNavigateToAccountHub: () -> Unit
+    onNavigateToAccountHub: () -> Unit,
+    onNavigateToApkGuide: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val profilesState by viewModel.profiles.collectAsStateWithLifecycle()
@@ -110,6 +122,9 @@ fun LauncherScreen(
     val launchLogs by viewModel.launchLogs.collectAsStateWithLifecycle()
     val announcementsState by viewModel.activeAnnouncements.collectAsStateWithLifecycle()
     val settingsState by viewModel.globalSettings.collectAsStateWithLifecycle()
+    val engineDownloadProgress by viewModel.engineDownloadProgress.collectAsStateWithLifecycle()
+    val installedVersions by viewModel.installedVersions.collectAsStateWithLifecycle()
+    val nativeEngines by viewModel.nativeEngines.collectAsStateWithLifecycle()
 
     val profiles = (profilesState as? UiState.Success)?.data.orEmpty()
     val activeProfile = profiles.firstOrNull { it.id == selectedProfileId } ?: profiles.firstOrNull()
@@ -130,11 +145,12 @@ fun LauncherScreen(
     var touchLayout by remember(activeProfile?.id) { mutableStateOf(activeProfile?.touchControlLayout ?: "pro_combat_v1") }
     var includeSnapshots by remember { mutableStateOf(false) }
 
-    // Interactive touch studio key toggles
+    // Interactive touch studio key toggles & sandbox dialog state
     var showDebugKey by remember { mutableStateOf(true) }
     var showSprintToggle by remember { mutableStateOf(true) }
     var showOffhandKey by remember { mutableStateOf(true) }
     var buttonScalePct by remember { mutableFloatStateOf(100f) }
+    var showTouchSandbox by remember { mutableStateOf(false) }
 
     LaunchedEffect(modLoader, mcVersion) {
         viewModel.fetchModLoaderVersions(modLoader, mcVersion)
@@ -196,7 +212,7 @@ fun LauncherScreen(
                     )
             ) {
                 Image(
-                    painter = painterResource(id = R.drawable.img_nexvoro_hero_1796490414494),
+                    painter = painterResource(id = R.drawable.img_nexvoro_hero_1796494227101),
                     contentDescription = null,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier
@@ -303,6 +319,30 @@ fun LauncherScreen(
                             Text("MS Auth", color = Color.White)
                         }
                     }
+                }
+            }
+        }
+
+        // ACTIVE GAME FILE DOWNLOAD PROGRESS
+        if (engineDownloadProgress.active) {
+            item {
+                NexvoroGlassCard(glowAccent = true, accentColor = NexvoroElectricBlue) {
+                    Text(engineDownloadProgress.title, style = MaterialTheme.typography.titleSmall, color = NexvoroElectricBlue)
+                    if (engineDownloadProgress.totalBytes > 0L) {
+                        LinearProgressIndicator(
+                            progress = { engineDownloadProgress.fraction },
+                            modifier = Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp)),
+                            color = NexvoroElectricBlue,
+                            trackColor = NexvoroVoidBlack
+                        )
+                    } else {
+                        LinearProgressIndicator(
+                            modifier = Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp)),
+                            color = NexvoroElectricBlue,
+                            trackColor = NexvoroVoidBlack
+                        )
+                    }
+                    Text(engineDownloadProgress.statusText, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         }
@@ -481,6 +521,54 @@ fun LauncherScreen(
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
+                        }
+                    }
+                }
+
+                val selectedVersionEntry = (mojangVersionsState as? UiState.Success)?.data?.firstOrNull { it.id == mcVersion }
+                Button(
+                    onClick = { selectedVersionEntry?.let { viewModel.installMojangClientFiles(it) } },
+                    enabled = selectedVersionEntry != null && !engineDownloadProgress.active,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = NexvoroCyberPurple,
+                        contentColor = Color.White
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .testTag("download_client_jar_button")
+                ) {
+                    Icon(Icons.Default.Download, contentDescription = null)
+                    Spacer(Modifier.width(8.dp))
+                    Text("Download & SHA-1 Verify MC $mcVersion Client")
+                }
+
+                if (installedVersions.isNotEmpty()) {
+                    Text("Installed Local Game Clients (${installedVersions.size})", style = MaterialTheme.typography.labelLarge)
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        installedVersions.take(5).forEach { ver ->
+                            Surface(
+                                color = NexvoroVoidBlack,
+                                shape = MaterialTheme.shapes.small,
+                                border = BorderStroke(1.dp, NexvoroEmerald.copy(alpha = 0.5f))
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        "MC ${ver.versionId} (${ver.jarSizeBytes / (1024 * 1024)} MB)",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                    NexvoroStatusBadge(
+                                        text = if (ver.sha1Verified) "SHA-1 VERIFIED" else "DOWNLOADED",
+                                        color = NexvoroEmerald,
+                                        showDot = false
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -718,6 +806,105 @@ fun LauncherScreen(
                     onValueChange = { buttonScalePct = it },
                     valueRange = 70f..140f
                 )
+
+                OutlinedButton(
+                    onClick = { showTouchSandbox = true },
+                    border = BorderStroke(1.dp, NexvoroElectricBlue),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .testTag("open_touch_sandbox_button")
+                ) {
+                    Icon(Icons.Default.TouchApp, contentDescription = null, tint = NexvoroElectricBlue)
+                    Spacer(Modifier.width(8.dp))
+                    Text("Open Interactive Touch HUD Sandbox", color = Color.White)
+                }
+            }
+        }
+
+        // NATIVE OPENJDK + LWJGL ENGINE BRIDGE
+        item {
+            NexvoroGlassCard(glowAccent = true, accentColor = NexvoroCyberPurple) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    NexvoroSectionHeader(
+                        title = "Native Java Gameplay Engine Bridge",
+                        subtitle = "Detect & hand off to AArch64 OpenJDK + LWJGL runtimes",
+                        icon = Icons.Default.Memory
+                    )
+                    IconButton(onClick = { viewModel.refreshInstalledEngineFiles() }) {
+                        Icon(Icons.Default.Refresh, contentDescription = "Rescan installed Java engines", tint = NexvoroElectricBlue)
+                    }
+                }
+
+                Text(
+                    "Nexvoro downloads official Mojang client JARs, Modrinth mods, and configures your controls. For actual 3D OpenJDK + LWJGL frame execution on Android, connect an installed open-source AArch64 runtime engine below:",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+
+                nativeEngines.forEach { engine ->
+                    Surface(
+                        color = NexvoroVoidBlack,
+                        shape = MaterialTheme.shapes.small,
+                        border = BorderStroke(1.dp, if (engine.installed) NexvoroEmerald else NexvoroBorder)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(10.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(engine.displayName, style = MaterialTheme.typography.titleSmall)
+                                Text(
+                                    if (engine.installed) "Detected on device (${engine.packageName})"
+                                    else "Not installed (${engine.packageName})",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (engine.installed) NexvoroEmerald else MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            if (engine.installed) {
+                                Button(
+                                    onClick = {
+                                        val intent = viewModel.getNativeEngineLaunchIntent(engine.packageName)
+                                        if (intent != null) context.startActivity(intent)
+                                        else viewModel.showToast("Could not open ${engine.displayName}")
+                                    }
+                                ) {
+                                    Icon(Icons.Default.Launch, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text("Launch")
+                                }
+                            } else {
+                                OutlinedButton(
+                                    onClick = {
+                                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(engine.releasesUrl)))
+                                    }
+                                ) {
+                                    Icon(Icons.Default.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text("Get Release")
+                                }
+                            }
+                        }
+                    }
+                }
+
+                OutlinedButton(
+                    onClick = onNavigateToApkGuide,
+                    border = BorderStroke(1.dp, NexvoroElectricBlue),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .testTag("open_apk_guide_button")
+                ) {
+                    Icon(Icons.Default.Download, contentDescription = null, tint = NexvoroElectricBlue)
+                    Spacer(Modifier.width(8.dp))
+                    Text("Save Ready-Made APK & ZArchiver Guide", color = Color.White)
+                }
             }
         }
 
@@ -780,6 +967,148 @@ fun LauncherScreen(
                         Icon(Icons.Default.Download, contentDescription = null)
                         Spacer(Modifier.width(8.dp))
                         Text("Export Launch Log (.txt)")
+                    }
+                }
+            }
+        }
+    }
+
+    if (showTouchSandbox) {
+        InteractiveTouchHudSandboxDialog(
+            initialLayoutName = touchLayout,
+            initialScalePct = buttonScalePct,
+            showDebugKey = showDebugKey,
+            showSprintToggle = showSprintToggle,
+            showOffhandKey = showOffhandKey,
+            onDismiss = { showTouchSandbox = false },
+            onSaveScaleAndNotify = { newScale ->
+                buttonScalePct = newScale
+                showTouchSandbox = false
+                viewModel.showToast("Applied HUD button layout (${newScale.roundToInt()}%) to draft profile")
+            }
+        )
+    }
+}
+
+@Composable
+private fun InteractiveTouchHudSandboxDialog(
+    initialLayoutName: String,
+    initialScalePct: Float,
+    showDebugKey: Boolean,
+    showSprintToggle: Boolean,
+    showOffhandKey: Boolean,
+    onDismiss: () -> Unit,
+    onSaveScaleAndNotify: (Float) -> Unit
+) {
+    var scalePct by remember { mutableFloatStateOf(initialScalePct) }
+    var lastPressedKey by remember { mutableStateOf("Drag any button to reposition or tap to test") }
+
+    val offsets = remember {
+        mutableStateMapOf(
+            "WASD" to Pair(24f, 160f),
+            "ATK" to Pair(240f, 150f),
+            "USE" to Pair(296f, 150f),
+            "JMP" to Pair(270f, 210f),
+            "SPR" to Pair(210f, 210f),
+            "F3" to Pair(135f, 24f),
+            "F" to Pair(185f, 24f)
+        )
+    }
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Surface(
+            modifier = Modifier.fillMaxSize().padding(12.dp),
+            color = NexvoroVoidBlack,
+            shape = MaterialTheme.shapes.large,
+            border = BorderStroke(1.5.dp, NexvoroElectricBlue)
+        ) {
+            Column(
+                modifier = Modifier.fillMaxSize().padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column {
+                        Text("Interactive Touch HUD Sandbox", style = MaterialTheme.typography.titleMedium)
+                        Text("Layout: $initialLayoutName • $lastPressedKey", style = MaterialTheme.typography.labelSmall, color = NexvoroElectricBlue)
+                    }
+                    OutlinedButton(onClick = {
+                        offsets["WASD"] = Pair(24f, 160f)
+                        offsets["ATK"] = Pair(240f, 150f)
+                        offsets["USE"] = Pair(296f, 150f)
+                        offsets["JMP"] = Pair(270f, 210f)
+                        offsets["SPR"] = Pair(210f, 210f)
+                        offsets["F3"] = Pair(135f, 24f)
+                        offsets["F"] = Pair(185f, 24f)
+                        lastPressedKey = "Reset button positions"
+                    }) {
+                        Text("Reset")
+                    }
+                }
+
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .clip(MaterialTheme.shapes.medium)
+                        .background(NexvoroObsidian)
+                        .border(1.dp, NexvoroBorder, MaterialTheme.shapes.medium)
+                ) {
+                    val scaleFactor = scalePct / 100f
+
+                    val keysToRender = buildList {
+                        add(Triple("WASD", "W/A/S/D", NexvoroElectricBlue))
+                        add(Triple("ATK", "ATK", NexvoroCrimson))
+                        add(Triple("USE", "USE", NexvoroElectricBlue))
+                        add(Triple("JMP", "JMP", NexvoroEmerald))
+                        if (showSprintToggle) add(Triple("SPR", "SPR", NexvoroAmber))
+                        if (showDebugKey) add(Triple("F3", "F3", NexvoroCyberPurple))
+                        if (showOffhandKey) add(Triple("F", "F", NexvoroEmerald))
+                    }
+
+                    keysToRender.forEach { (id, label, color) ->
+                        val pos = offsets[id] ?: Pair(80f, 80f)
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = color.copy(alpha = 0.24f),
+                            border = BorderStroke(1.5.dp, color),
+                            modifier = Modifier
+                                .offset { IntOffset(pos.first.roundToInt(), pos.second.roundToInt()) }
+                                .pointerInput(id) {
+                                    detectDragGestures { change, dragAmount ->
+                                        change.consume()
+                                        val cur = offsets[id] ?: Pair(0f, 0f)
+                                        offsets[id] = Pair(
+                                            (cur.first + dragAmount.x).coerceAtLeast(0f),
+                                            (cur.second + dragAmount.y).coerceAtLeast(0f)
+                                        )
+                                    }
+                                }
+                                .clickable { lastPressedKey = "Tested input: $label" }
+                                .size(width = ((if (id == "WASD") 86 else 52) * scaleFactor).dp, height = (46 * scaleFactor).dp)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Text(label, style = MaterialTheme.typography.labelMedium, color = Color.White, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
+                }
+
+                Text("Button Scale: ${scalePct.roundToInt()}%", style = MaterialTheme.typography.labelMedium)
+                Slider(value = scalePct, onValueChange = { scalePct = it }, valueRange = 70f..140f)
+
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = onDismiss, modifier = Modifier.weight(1f)) {
+                        Text("Close")
+                    }
+                    Button(onClick = { onSaveScaleAndNotify(scalePct) }, modifier = Modifier.weight(1f)) {
+                        Text("Apply HUD")
                     }
                 }
             }

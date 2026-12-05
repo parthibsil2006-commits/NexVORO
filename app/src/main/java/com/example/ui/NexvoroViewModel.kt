@@ -1,5 +1,6 @@
 package com.example.ui
 
+import android.content.Intent
 import android.net.Uri
 import android.util.Log
 import androidx.lifecycle.ViewModel
@@ -8,14 +9,21 @@ import com.example.BuildConfig
 import com.example.data.auth.DeviceCodePollResult
 import com.example.data.auth.MicrosoftAuthService
 import com.example.data.auth.MicrosoftDeviceCodeResponse
+import com.example.data.device.ApkPackageExporter
+import com.example.data.device.ApkPackageSummary
 import com.example.data.device.DeviceTelemetry
 import com.example.data.device.DeviceTelemetryAndPackInspector
 import com.example.data.device.ImportedPackEntry
 import com.example.data.firebase.NexvoroFirestoreRepository
+import com.example.data.minecraft.EngineDownloadProgress
+import com.example.data.minecraft.GameEngineManager
+import com.example.data.minecraft.InstalledGameVersion
+import com.example.data.minecraft.InstalledLocalFile
 import com.example.data.minecraft.MinecraftMetadataService
 import com.example.data.minecraft.MinecraftVersionDetail
 import com.example.data.minecraft.MinecraftVersionEntry
 import com.example.data.minecraft.ModrinthProject
+import com.example.data.minecraft.NativeJavaEngineStatus
 import com.example.data.minecraft.ServerSoftwareBuilds
 import com.example.data.model.AccessTokenRecord
 import com.example.data.model.Announcement
@@ -79,6 +87,8 @@ class NexvoroViewModel(
     private val serverPinger: MinecraftServerPinger,
     private val tokenVault: SecureTokenVault,
     private val deviceInspector: DeviceTelemetryAndPackInspector,
+    private val gameEngineManager: GameEngineManager,
+    private val apkExporter: ApkPackageExporter,
     val currentUserId: String
 ) : ViewModel() {
 
@@ -190,6 +200,37 @@ class NexvoroViewModel(
     private val _selectedProfileId = MutableStateFlow<String?>(null)
     val selectedProfileId: StateFlow<String?> = _selectedProfileId.asStateFlow()
 
+    // --- REAL GAME FILE & ENGINE INSTALLER STATE ---
+    val engineDownloadProgress: StateFlow<EngineDownloadProgress> = gameEngineManager.downloadProgress
+
+    private val _installedVersions = MutableStateFlow<List<InstalledGameVersion>>(emptyList())
+    val installedVersions: StateFlow<List<InstalledGameVersion>> = _installedVersions.asStateFlow()
+
+    private val _installedMods = MutableStateFlow<List<InstalledLocalFile>>(emptyList())
+    val installedMods: StateFlow<List<InstalledLocalFile>> = _installedMods.asStateFlow()
+
+    private val _installedResourcePacks = MutableStateFlow<List<InstalledLocalFile>>(emptyList())
+    val installedResourcePacks: StateFlow<List<InstalledLocalFile>> = _installedResourcePacks.asStateFlow()
+
+    private val _installedShaderPacks = MutableStateFlow<List<InstalledLocalFile>>(emptyList())
+    val installedShaderPacks: StateFlow<List<InstalledLocalFile>> = _installedShaderPacks.asStateFlow()
+
+    private val _installedServerJars = MutableStateFlow<List<InstalledLocalFile>>(emptyList())
+    val installedServerJars: StateFlow<List<InstalledLocalFile>> = _installedServerJars.asStateFlow()
+
+    private val _nativeEngines = MutableStateFlow<List<NativeJavaEngineStatus>>(emptyList())
+    val nativeEngines: StateFlow<List<NativeJavaEngineStatus>> = _nativeEngines.asStateFlow()
+
+    // --- IN-APP APK BACKUP EXPORTER & HUB SECTION ROUTING ---
+    private val _apkSummary = MutableStateFlow(apkExporter.readApkPackageSummary())
+    val apkSummary: StateFlow<ApkPackageSummary> = _apkSummary.asStateFlow()
+
+    private val _isExportingApk = MutableStateFlow(false)
+    val isExportingApk: StateFlow<Boolean> = _isExportingApk.asStateFlow()
+
+    private val _hubSectionRequest = MutableStateFlow<String?>(null)
+    val hubSectionRequest: StateFlow<String?> = _hubSectionRequest.asStateFlow()
+
     val curatedDirectoryServers: List<CuratedPublicServer> = listOf(
         CuratedPublicServer(
             name = "Hypixel Network",
@@ -235,6 +276,7 @@ class NexvoroViewModel(
         refreshMojangVersions(includeSnapshots = false)
         fetchServerSoftwareBuilds("PAPER")
         searchModrinthCatalog(query = "sodium", projectType = "mod", mcVersion = "1.21.4", modLoader = "FABRIC")
+        refreshInstalledEngineFiles()
     }
 
     private fun initializeAccountAndAdminStatus() {
@@ -499,6 +541,111 @@ class NexvoroViewModel(
     }
 
     fun buildLaunchLogText(): String = _launchLogs.value.joinToString("\n")
+
+    fun refreshInstalledEngineFiles() {
+        _installedVersions.value = gameEngineManager.listInstalledGameVersions()
+        _installedMods.value = gameEngineManager.listInstalledFiles("mods")
+        _installedResourcePacks.value = gameEngineManager.listInstalledFiles("resourcepacks")
+        _installedShaderPacks.value = gameEngineManager.listInstalledFiles("shaderpacks")
+        _installedServerJars.value = gameEngineManager.listInstalledFiles("servers")
+        _nativeEngines.value = gameEngineManager.detectNativeJavaEngines()
+    }
+
+    fun installMojangClientFiles(versionEntry: MinecraftVersionEntry) {
+        viewModelScope.launch {
+            gameEngineManager.installMojangClientVersion(versionEntry)
+                .onSuccess { installed ->
+                    refreshInstalledEngineFiles()
+                    showToast("Downloaded & SHA-1 verified Minecraft ${installed.versionId} (${installed.jarSizeBytes / (1024 * 1024)} MB)")
+                }
+                .onFailure { err ->
+                    showToast("Game download failed: ${err.localizedMessage ?: "Network error"}")
+                }
+        }
+    }
+
+    fun getNativeEngineLaunchIntent(packageName: String) = gameEngineManager.getLaunchIntentForEngine(packageName)
+
+    fun installModrinthFile(project: ModrinthProject, mcVersion: String?, modLoader: String?) {
+        viewModelScope.launch {
+            gameEngineManager.installModrinthProject(project, mcVersion, modLoader)
+                .onSuccess { installed ->
+                    refreshInstalledEngineFiles()
+                    showToast("Installed ${installed.name} (${installed.sizeBytes / 1024} KB)")
+                }
+                .onFailure { err ->
+                    showToast("Modrinth install failed: ${err.localizedMessage ?: "Unavailable"}")
+                }
+        }
+    }
+
+    fun deleteInstalledEngineFile(path: String) {
+        if (gameEngineManager.deleteInstalledFile(path)) {
+            refreshInstalledEngineFiles()
+            showToast("Deleted file from device storage")
+        }
+    }
+
+    fun downloadServerJarFiles(cfg: LocalServerConfig) {
+        viewModelScope.launch {
+            val props = generateServerPropertiesText(cfg)
+            gameEngineManager.downloadServerSoftwareJar(cfg.software, cfg.minecraftVersion, props, cfg.eulaAccepted)
+                .onSuccess { installed ->
+                    refreshInstalledEngineFiles()
+                    showToast("Downloaded ${installed.name} + server.properties + eula.txt")
+                }
+                .onFailure { err ->
+                    showToast("Server JAR download failed: ${err.localizedMessage ?: "Network error"}")
+                }
+        }
+    }
+
+    fun requestHubSection(section: String) {
+        _hubSectionRequest.value = section
+    }
+
+    fun consumeHubSectionRequest() {
+        _hubSectionRequest.value = null
+    }
+
+    fun refreshApkSummary() {
+        _apkSummary.value = apkExporter.readApkPackageSummary()
+    }
+
+    fun exportInstalledApkToUri(destUri: Uri) {
+        viewModelScope.launch {
+            _isExportingApk.value = true
+            apkExporter.exportApkToUri(destUri)
+                .onSuccess { bytes ->
+                    val mb = String.format("%.1f", bytes / (1024.0 * 1024.0))
+                    showToast("Saved ${_apkSummary.value.suggestedFileName} ($mb MB). Open ZArchiver -> Download -> Install!")
+                }
+                .onFailure { err ->
+                    showToast("APK export failed: ${err.localizedMessage ?: "Permission denied"}")
+                }
+            _isExportingApk.value = false
+        }
+    }
+
+    fun prepareApkShareIntent(onReady: (Intent) -> Unit) {
+        viewModelScope.launch {
+            _isExportingApk.value = true
+            apkExporter.prepareShareableApkUri()
+                .onSuccess { uri ->
+                    val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                        type = "application/vnd.android.package-archive"
+                        putExtra(Intent.EXTRA_STREAM, uri)
+                        putExtra(Intent.EXTRA_SUBJECT, _apkSummary.value.suggestedFileName)
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    }
+                    onReady(Intent.createChooser(sendIntent, "Share ${_apkSummary.value.suggestedFileName}"))
+                }
+                .onFailure { err ->
+                    showToast("Could not prepare APK share: ${err.localizedMessage ?: "Unavailable"}")
+                }
+            _isExportingApk.value = false
+        }
+    }
 
     // --- MULTIPLAYER SERVERS & REAL TCP SLP PING ---
 

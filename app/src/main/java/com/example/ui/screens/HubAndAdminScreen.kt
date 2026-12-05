@@ -35,6 +35,11 @@ import androidx.compose.material.icons.filled.OpenInNew
 import androidx.compose.material.icons.filled.Policy
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Security
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.InstallMobile
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -89,6 +94,9 @@ fun HubAndAdminScreen(
     val isAdmin by viewModel.isAdminVerified.collectAsStateWithLifecycle()
     val msAuth by viewModel.msAuthState.collectAsStateWithLifecycle()
     val settingsState by viewModel.globalSettings.collectAsStateWithLifecycle()
+    val apkSummary by viewModel.apkSummary.collectAsStateWithLifecycle()
+    val isExportingApk by viewModel.isExportingApk.collectAsStateWithLifecycle()
+    val hubSectionRequest by viewModel.hubSectionRequest.collectAsStateWithLifecycle()
 
     // Admin streams (active only when isAdmin == true)
     val adminUsersState by viewModel.adminUsers.collectAsStateWithLifecycle()
@@ -99,6 +107,22 @@ fun HubAndAdminScreen(
     var selectedSection by remember { mutableStateOf("ACCOUNT") } // ACCOUNT | COMMUNITY | ADMIN | RELEASE
     var tokenLabel by remember { mutableStateOf("Android Launcher Session") }
     var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
+
+    val saveApkLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/vnd.android.package-archive")
+    ) { uri: Uri? ->
+        if (uri != null) {
+            viewModel.exportInstalledApkToUri(uri)
+        }
+    }
+
+    LaunchedEffect(hubSectionRequest) {
+        val req = hubSectionRequest
+        if (!req.isNullOrBlank()) {
+            selectedSection = req
+            viewModel.consumeHubSectionRequest()
+        }
+    }
 
     LaunchedEffect(Unit) {
         while (true) {
@@ -510,6 +534,103 @@ fun HubAndAdminScreen(
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
+                    }
+                }
+
+                item {
+                    NexvoroGlassCard(glowAccent = true, accentColor = NexvoroElectricBlue) {
+                        NexvoroSectionHeader(
+                            title = "Ready-Made APK & ZArchiver Installer",
+                            subtitle = "Save ${apkSummary.suggestedFileName} to Downloads or fix .zip / .aab downloads",
+                            icon = Icons.Default.InstallMobile
+                        )
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = apkSummary.suggestedFileName,
+                                    style = MaterialTheme.typography.titleSmall
+                                )
+                                Text(
+                                    text = "Version ${apkSummary.versionName} (Build ${apkSummary.versionCode}) • ${apkSummary.formattedSizeMb}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = NexvoroElectricBlue
+                                )
+                            }
+                            NexvoroStatusBadge(
+                                text = if (apkSummary.sourceAvailable) "APK READY • ${apkSummary.formattedSizeMb}" else "UNAVAILABLE",
+                                color = if (apkSummary.sourceAvailable) NexvoroEmerald else NexvoroAmber,
+                                showDot = false
+                            )
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Button(
+                                onClick = { saveApkLauncher.launch(apkSummary.suggestedFileName) },
+                                enabled = apkSummary.sourceAvailable && !isExportingApk,
+                                modifier = Modifier
+                                    .weight(1.4f)
+                                    .height(48.dp)
+                                    .testTag("save_apk_downloads_button")
+                            ) {
+                                if (isExportingApk) {
+                                    CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = NexvoroVoidBlack)
+                                } else {
+                                    Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("Save APK to Downloads")
+                                }
+                            }
+                            OutlinedButton(
+                                onClick = {
+                                    viewModel.prepareApkShareIntent { chooserIntent ->
+                                        context.startActivity(chooserIntent)
+                                    }
+                                },
+                                enabled = apkSummary.sourceAvailable && !isExportingApk,
+                                border = BorderStroke(1.dp, NexvoroCyberPurple),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(48.dp)
+                                    .testTag("share_apk_button")
+                            ) {
+                                Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(18.dp), tint = NexvoroCyberPurple)
+                                Spacer(Modifier.width(6.dp))
+                                Text("Share .apk")
+                            }
+                        }
+
+                        HonestDisclosureBanner(
+                            title = "Why ZArchiver Showed Extract/View Instead of Install",
+                            body = "ZArchiver ONLY displays the 'Install' button on real .apk files. If you downloaded a .zip (Source Code ZIP) or .aab (Play Store App Bundle) from AI Studio, ZArchiver will NOT show 'Install'. In AI Studio, open the Settings / Export menu and choose 'Generate APK' (specifically APK, not ZIP or AAB), or tap 'Save APK to Downloads' above to write ${apkSummary.suggestedFileName} straight into Downloads.",
+                            accent = NexvoroAmber
+                        )
+
+                        Surface(
+                            color = NexvoroVoidBlack,
+                            shape = MaterialTheme.shapes.small,
+                            border = BorderStroke(1.dp, NexvoroBorder)
+                        ) {
+                            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Text("ZArchiver Install Checklist", style = MaterialTheme.typography.titleSmall, color = NexvoroEmerald)
+                                Text(
+                                    "1. Confirm the downloaded file ends with .apk (e.g., ${apkSummary.suggestedFileName}) — never .zip or .aab.\n" +
+                                        "2. Open ZArchiver on your phone and go to the Download folder.\n" +
+                                        "3. Tap the .apk file once — ZArchiver will now show 'Install'.\n" +
+                                        "4. Tap 'Install' and allow 'Install unknown apps' for ZArchiver if Android asks.\n" +
+                                        "5. Optional Gameplay Runtime: Nexvoro downloads verified Mojang JARs & Modrinth mods; connect Zalith Launcher or PojavLauncher in the Launcher tab for native 3D OpenJDK execution.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
                     }
                 }
             }
