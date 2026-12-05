@@ -95,13 +95,13 @@ jobs:
           btn_block = (
               "<!-- APK_DOWNLOAD_BUTTON_START -->\n"
               f'<a href="{direct_url}">\n'
-              '  <img src="https://img.shields.io/badge/DOWNLOAD_APK-NexvoroLauncher.apk-00C853?style=for-the-badge&logo=android&logoColor=white" alt="Download NexvoroLauncher.apk" height="54" />\n'
+              '  <img src="https://img.shields.io/badge/DOWNLOAD_APK-NexvoroLauncher.apk-00C853?style=for-the-badge&logo=android&logoColor=white" alt="Download NexvoroLauncher.apk" height="58" />\n'
               "</a>\n"
               "<!-- APK_DOWNLOAD_BUTTON_END -->"
           )
           note_block = (
               "<!-- APK_DOWNLOAD_NOTE_START -->\n"
-              f'*Direct `.apk` ready — Tap the green button above (or open [Releases]({releases_url})) to download `NexvoroLauncher.apk` and install it in ZArchiver.*\n'
+              "*Tap **DOWNLOAD APK** above to download `NexvoroLauncher.apk` directly, then tap **Install** in ZArchiver or Downloads.*\n"
               "<!-- APK_DOWNLOAD_NOTE_END -->"
           )
           content = re.sub(
