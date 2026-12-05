@@ -39,8 +39,10 @@ jobs:
         run: |
           if [ -n "$DEBUG_KEYSTORE_BASE64" ]; then
             printf '%s' "$DEBUG_KEYSTORE_BASE64" | tr -d '[:space:]' | base64 -d > debug.keystore
+            echo "Restored debug.keystore from DEBUG_KEYSTORE_BASE64 secret"
           elif [ -f debug.keystore.base64 ]; then
             tr -d '[:space:]' < debug.keystore.base64 | base64 -d > debug.keystore
+            echo "Restored debug.keystore from debug.keystore.base64 file"
           elif [ ! -f debug.keystore ]; then
             keytool -genkeypair -v \
               -keystore debug.keystore \
@@ -51,6 +53,7 @@ jobs:
               -keysize 2048 \
               -validity 10000 \
               -dname "CN=Android Debug,O=Android,C=US"
+            echo "WARNING: Generated temporary keystore (DEBUG_KEYSTORE_BASE64 secret not set)"
           fi
 
       - name: Restore google-services.json if provided in GitHub Secrets
@@ -64,15 +67,20 @@ jobs:
             else
               printf '%s' "$GOOGLE_SERVICES_JSON" | tr -d '[:space:]' | base64 -d > app/google-services.json
             fi
+            echo "Restored app/google-services.json ($(wc -c < app/google-services.json) bytes)"
+          elif [ -f app/google-services.json ]; then
+            echo "Using repository app/google-services.json"
+          else
+            echo "WARNING: GOOGLE_SERVICES_JSON secret is empty! Firebase Auth will not work in this APK."
           fi
 
       - name: Build Nexvoro Launcher APK
         run: |
           if [ -f ./gradlew ]; then
             chmod +x gradlew
-            ./gradlew :app:assembleDebug --no-daemon
+            ./gradlew :app:assembleDebug --no-daemon --no-configuration-cache --no-build-cache
           else
-            gradle :app:assembleDebug --no-daemon
+            gradle :app:assembleDebug --no-daemon --no-configuration-cache --no-build-cache
           fi
 
       - name: Rename ready-to-install APK
