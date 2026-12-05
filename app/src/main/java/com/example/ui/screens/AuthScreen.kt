@@ -83,6 +83,7 @@ import com.example.ui.theme.NexvoroAmber
 import com.example.ui.theme.NexvoroBorder
 import com.example.ui.theme.NexvoroCrimson
 import com.google.firebase.Firebase
+import com.google.firebase.FirebaseApp
 import com.google.firebase.FirebaseException
 import com.google.firebase.FirebaseTooManyRequestsException
 import com.google.firebase.auth.FirebaseAuthInvalidCredentialsException
@@ -97,6 +98,18 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
 import java.util.concurrent.TimeUnit
 
+private fun resolveDefaultWebClientId(context: Context): String? {
+    val resId = context.resources.getIdentifier(
+        "default_web_client_id",
+        "string",
+        context.packageName
+    )
+    if (resId == 0) return null
+    return runCatching { context.getString(resId) }
+        .getOrNull()
+        ?.takeIf { it.isNotBlank() }
+}
+
 fun attemptAutoSignIn(
     context: Context,
     credentialManager: CredentialManager,
@@ -104,16 +117,19 @@ fun attemptAutoSignIn(
     onUnauthenticated: () -> Unit,
     scope: CoroutineScope
 ) {
+    if (FirebaseApp.getApps(context).isEmpty()) {
+        onUnauthenticated()
+        return
+    }
     if (Firebase.auth.currentUser != null) {
         onAuthSuccess()
         return
     }
-    val clientId = try {
-        context.getString(R.string.default_web_client_id)
-    } catch (_: Exception) {
-        onUnauthenticated()
-        return
-    }
+    val clientId = resolveDefaultWebClientId(context)
+        ?: run {
+            onUnauthenticated()
+            return
+        }
     val googleIdOption = GetGoogleIdOption.Builder()
         .setFilterByAuthorizedAccounts(true)
         .setServerClientId(clientId)
@@ -146,12 +162,15 @@ fun onGoogleSignInClicked(
     scope: CoroutineScope,
     onAuthCancelled: () -> Unit = {}
 ) {
-    val clientId = try {
-        context.getString(R.string.default_web_client_id)
-    } catch (_: Exception) {
-        onAuthError("Google Sign-In configuration missing: default_web_client_id not found")
+    if (FirebaseApp.getApps(context).isEmpty()) {
+        onAuthError("Firebase is not configured in this APK build. Add google-services.json (or GitHub Secret GOOGLE_SERVICES_JSON) and rebuild.")
         return
     }
+    val clientId = resolveDefaultWebClientId(context)
+        ?: run {
+            onAuthError("Google Sign-In configuration missing: add app/google-services.json (or GitHub Secret GOOGLE_SERVICES_JSON) to enable login.")
+            return
+        }
     val signInOption = GetSignInWithGoogleOption.Builder(serverClientId = clientId).build()
     val request = GetCredentialRequest.Builder()
         .addCredentialOption(signInOption)
@@ -441,6 +460,10 @@ fun AuthScreen(
                 }
 
                 fun triggerPhoneOtpVerification(forceResend: Boolean) {
+                    if (FirebaseApp.getApps(context).isEmpty()) {
+                        otpErrorMessage = "Firebase is not configured in this APK build. Add app/google-services.json (or GitHub Secret GOOGLE_SERVICES_JSON) and rebuild."
+                        return
+                    }
                     val activity = context as? Activity
                     if (activity == null) {
                         otpErrorMessage = "Activity context required for SMS OTP verification."

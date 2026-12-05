@@ -103,6 +103,7 @@ import com.example.ui.theme.NexvoroObsidian
 import com.example.ui.theme.NexvoroTheme
 import com.example.ui.theme.NexvoroVoidBlack
 import com.google.firebase.Firebase
+import com.google.firebase.FirebaseApp
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.FirebaseFirestore
@@ -140,6 +141,14 @@ private enum class NexvoroDestination(
 
 @Composable
 private fun NexvoroRootContent() {
+    val context = LocalContext.current
+    val firebaseReady = remember(context) { FirebaseApp.getApps(context).isNotEmpty() }
+
+    if (!firebaseReady) {
+        AuthScreen(onAuthSuccess = {})
+        return
+    }
+
     var currentUser by remember { mutableStateOf(Firebase.auth.currentUser) }
 
     DisposableEffect(Unit) {
