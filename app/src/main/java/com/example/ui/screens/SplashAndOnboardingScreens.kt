@@ -58,6 +58,7 @@ import com.example.ui.components.CyberGlassCard
 import com.example.ui.components.CyberPrimaryButton
 import com.example.ui.theme.CyberSurface
 import com.example.ui.theme.ElectricCyan
+import com.example.ui.theme.NeonEmerald
 import com.example.ui.theme.NeonViolet
 import com.example.ui.theme.NexvoroCardBorderBrush
 import com.example.ui.theme.NexvoroVerticalGlow
@@ -157,27 +158,15 @@ fun OnboardingScreen(viewModel: com.example.ui.NexvoroViewModel) {
             icon = Icons.Filled.MovieCreation
         ),
         OnboardingPageData(
-            badge = "GOOGLE SIGN-IN • EXCLUSIVE FOUNDER ADMIN",
-            title = "Sign In With Google to Unlock Your Workspace",
-            body = "First-time Google Sign-In connects your account & YouTube channel cleanly. Only the verified Founder Gmail (${com.example.data.youtube.FOUNDER_ADMIN_EMAIL}) automatically unlocks the exclusive Founder Admin Panel & Free Unlimited access.",
+            badge = "MEMORY • AGENT TASKS • ADMIN PANEL",
+            title = "Ready Instantly — No Login Required",
+            body = "Jump straight into Nexvoro AI with 16+ modular skills, personal Room memory, phone commands, camera OCR, autonomous agent tasks, PIN & fingerprint lock, and the Founder Admin Panel built right inside.",
             icon = Icons.AutoMirrored.Filled.TrendingUp
         )
     )
 
     val pagerState = rememberPagerState(pageCount = { pages.size })
     val scope = rememberCoroutineScope()
-    val yt by viewModel.youtubeState.collectAsStateWithLifecycle()
-    val signedIn by viewModel.signedInGoogleAccount.collectAsStateWithLifecycle()
-    val context = androidx.compose.ui.platform.LocalContext.current
-    val activity = context as? android.app.Activity
-
-    val consentLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
-        contract = androidx.activity.result.contract.ActivityResultContracts.StartIntentSenderForResult()
-    ) { res ->
-        if (activity != null) {
-            viewModel.onGoogleConsentResult(activity, res.data)
-        }
-    }
 
     Box(
         modifier = Modifier
@@ -217,7 +206,7 @@ fun OnboardingScreen(viewModel: com.example.ui.NexvoroViewModel) {
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 CyberBadgePill(label = "NEXVORO AI • PS PARTHIB", accentColor = ElectricCyan)
-                CyberBadgePill(label = "GOOGLE LOGIN REQUIRED", accentColor = NeonViolet)
+                CyberBadgePill(label = "INSTANT ACCESS", accentColor = NeonEmerald)
             }
 
             Spacer(Modifier.weight(1f))
@@ -269,42 +258,15 @@ fun OnboardingScreen(viewModel: com.example.ui.NexvoroViewModel) {
 
             Spacer(Modifier.height(16.dp))
 
-            if (yt.errorMessage.isNotBlank()) {
-                Text(
-                    text = yt.errorMessage,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = com.example.ui.theme.AlertCrimson,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp)
-                )
-            }
-
-            if (signedIn != null) {
-                CyberPrimaryButton(
-                    text = if (signedIn!!.isFounderAdmin) "Enter Studio (Verified Founder Admin)" else "Enter NEXVORO Studio",
-                    testTag = "onboarding_enter_verified_button",
-                    onClick = { viewModel.completeOnboarding() }
-                )
-            } else {
-                CyberPrimaryButton(
-                    text = "Sign in with Google to Continue",
-                    isLoading = yt.isLoading,
-                    testTag = "onboarding_google_signin_button",
-                    onClick = {
-                        if (activity != null) {
-                            viewModel.startOneTapGoogleYouTubeConnect(activity) { sender ->
-                                consentLauncher.launch(
-                                    androidx.activity.result.IntentSenderRequest.Builder(sender).build()
-                                )
-                            }
-                        }
-                    }
-                )
-            }
+            CyberPrimaryButton(
+                text = "Enter Nexvoro AI",
+                testTag = "onboarding_enter_direct_button",
+                onClick = { viewModel.completeOnboarding() }
+            )
 
             Spacer(Modifier.height(10.dp))
             Text(
-                text = "First-time Google Sign-In verifies your account • Founder Admin Panel unlocks exclusively for ${com.example.data.youtube.FOUNDER_ADMIN_EMAIL}",
+                text = "No login needed • Founder Admin Panel & all AI tools ready inside",
                 style = MaterialTheme.typography.labelSmall,
                 color = TextMuted,
                 textAlign = TextAlign.Center,

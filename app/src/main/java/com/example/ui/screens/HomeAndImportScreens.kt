@@ -116,7 +116,7 @@ fun HomeDashboardScreen(
     val settings by viewModel.userSettings.collectAsStateWithLifecycle()
     val exports by viewModel.exports.collectAsStateWithLifecycle()
     val signedInAccount by viewModel.signedInGoogleAccount.collectAsStateWithLifecycle()
-    val isFounder = signedInAccount?.isFounderAdmin == true
+    val isFounder = viewModel.isFounderAdmin
 
     Column(
         modifier = Modifier
@@ -126,7 +126,7 @@ fun HomeDashboardScreen(
     ) {
         NexvoroTopBar(
             title = stringResource(R.string.brand_wordmark),
-            subtitle = if (isFounder) "FOUNDER ADMIN • ${signedInAccount?.email}" else "NEXVORO AI • LIVE VOICE, CHAT & STUDIO",
+            subtitle = "FOUNDER ADMIN • PS PARTHIB",
             actions = {
                 if (isFounder) {
                     IconButton(

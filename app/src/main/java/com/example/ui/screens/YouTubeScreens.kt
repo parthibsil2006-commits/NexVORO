@@ -142,7 +142,7 @@ fun YouTubeConnectScreen(
                             }
                         }
                     )
-                    if (googleAccount?.isFounderAdmin == true) {
+                    if (viewModel.isFounderAdmin) {
                         Spacer(Modifier.height(8.dp))
                         OutlinedButton(
                             onClick = { viewModel.navigateTo(AppScreen.ADMIN_PANEL) },

@@ -195,97 +195,47 @@ fun AdminPanelScreen(
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            // 1. Verified Founder Admin Card (or Google Sign-In Gate)
+            // 1. Founder Admin Card (Unlocked directly inside app — no login required)
             item {
-                if (googleAccount == null || !googleAccount!!.isFounderAdmin) {
-                    CyberGlassCard(highlighted = true) {
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
+                val admin = googleAccount
+                CyberGlassCard(highlighted = true) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (admin != null && admin.photoUrl.isNotBlank()) {
+                            AsyncImage(
+                                model = admin.photoUrl,
+                                contentDescription = "Founder avatar",
+                                modifier = Modifier
+                                    .size(56.dp)
+                                    .clip(CircleShape)
+                                    .border(1.5.dp, NeonEmerald, CircleShape),
+                                contentScale = ContentScale.Crop
+                            )
+                        } else {
                             Box(
                                 modifier = Modifier
                                     .size(56.dp)
                                     .clip(CircleShape)
-                                    .background(NeonViolet.copy(alpha = 0.2f))
-                                    .border(1.5.dp, ElectricCyan, CircleShape),
+                                    .background(NeonEmerald.copy(alpha = 0.2f))
+                                    .border(1.5.dp, NeonEmerald, CircleShape),
                                 contentAlignment = Alignment.Center
                             ) {
-                                Icon(Icons.Filled.Lock, contentDescription = null, tint = ElectricCyan, modifier = Modifier.size(28.dp))
-                            }
-                            Spacer(Modifier.height(10.dp))
-                            Text("Founder Admin Panel Locked", style = MaterialTheme.typography.titleLarge, color = TextPrimary)
-                            Spacer(Modifier.height(6.dp))
-                            Text(
-                                if (googleAccount != null) {
-                                    "Signed in as ${googleAccount!!.email}. Only the verified Founder Google account ($FOUNDER_ADMIN_EMAIL) can unlock Free Unlimited Admin access."
-                                } else {
-                                    "Sign in with Google using the verified Founder account ($FOUNDER_ADMIN_EMAIL) to unlock Free Unlimited NEXVORO AI quotas, Auto-Verified 18+ Adult status, and Admin controls."
-                                },
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = TextSecondary,
-                                textAlign = TextAlign.Center
-                            )
-                            Spacer(Modifier.height(14.dp))
-                            CyberPrimaryButton(
-                                text = "Sign in with Google (Founder Verify)",
-                                icon = Icons.Filled.VerifiedUser,
-                                isLoading = yt.isLoading,
-                                testTag = "admin_google_signin_button",
-                                onClick = {
-                                    if (activity != null) {
-                                        viewModel.startOneTapGoogleYouTubeConnect(activity) { sender ->
-                                            consentLauncher.launch(IntentSenderRequest.Builder(sender).build())
-                                        }
-                                    }
-                                }
-                            )
-                            if (yt.errorMessage.isNotBlank()) {
-                                Spacer(Modifier.height(8.dp))
-                                Text(yt.errorMessage, style = MaterialTheme.typography.bodySmall, color = AlertCrimson, textAlign = TextAlign.Center)
+                                Icon(Icons.Filled.AdminPanelSettings, contentDescription = null, tint = NeonEmerald, modifier = Modifier.size(30.dp))
                             }
                         }
-                    }
-                } else {
-                    val admin = googleAccount!!
-                    CyberGlassCard(highlighted = true) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            if (admin.photoUrl.isNotBlank()) {
-                                AsyncImage(
-                                    model = admin.photoUrl,
-                                    contentDescription = "Founder avatar",
-                                    modifier = Modifier
-                                        .size(56.dp)
-                                        .clip(CircleShape)
-                                        .border(1.5.dp, NeonEmerald, CircleShape),
-                                    contentScale = ContentScale.Crop
-                                )
-                            } else {
-                                Box(
-                                    modifier = Modifier
-                                        .size(56.dp)
-                                        .clip(CircleShape)
-                                        .background(NeonEmerald.copy(alpha = 0.2f)),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Icon(Icons.Filled.AdminPanelSettings, contentDescription = null, tint = NeonEmerald, modifier = Modifier.size(30.dp))
-                                }
-                            }
-                            Spacer(Modifier.width(12.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(admin.displayName.ifBlank { "PS PARTHIB" }, style = MaterialTheme.typography.titleLarge, color = TextPrimary)
-                                Text(admin.email, style = MaterialTheme.typography.labelMedium, color = ElectricCyan)
-                                Spacer(Modifier.height(4.dp))
-                                CyberBadgePill(label = "VERIFIED FOUNDER • FREE UNLIMITED", accentColor = NeonEmerald)
-                            }
+                        Spacer(Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(admin?.displayName?.ifBlank { "PS PARTHIB" } ?: "PS PARTHIB", style = MaterialTheme.typography.titleLarge, color = TextPrimary)
+                            Text(admin?.email?.ifBlank { FOUNDER_ADMIN_EMAIL } ?: FOUNDER_ADMIN_EMAIL, style = MaterialTheme.typography.labelMedium, color = ElectricCyan)
+                            Spacer(Modifier.height(4.dp))
+                            CyberBadgePill(label = "FOUNDER ADMIN • FREE UNLIMITED", accentColor = NeonEmerald)
                         }
-                        Spacer(Modifier.height(10.dp))
-                        Text(
-                            "Daily Free Tier limits (AI analysis, NEXVORO Auto-Edit, 9:16 Shorts) are automatically unlocked free for PS PARTHIB, and 18+ Adult Creator Mode is pre-verified.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = TextSecondary
-                        )
                     }
+                    Spacer(Modifier.height(10.dp))
+                    Text(
+                        "Admin Panel is unlocked directly inside Nexvoro AI (no login required). Unlimited AI tools, 9:16 Shorts exports, 18+ Creator Mode, and system controls are ready.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TextSecondary
+                    )
                 }
             }
 
@@ -298,57 +248,21 @@ fun AdminPanelScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Filled.Shield, contentDescription = null, tint = if (isAdultOrFounder) NeonEmerald else CyberAmber)
+                            Icon(Icons.Filled.Shield, contentDescription = null, tint = NeonEmerald)
                             Spacer(Modifier.width(8.dp))
                             Text("Age Verification & 18+ Mode", style = MaterialTheme.typography.titleMedium, color = TextPrimary)
                         }
                         CyberBadgePill(
-                            label = when {
-                                googleAccount?.isFounderAdmin == true -> "FOUNDER 18+"
-                                settings.ageVerified && settings.isAdult18Plus -> "VERIFIED 18+"
-                                settings.ageVerified && !settings.isAdult18Plus -> "UNDER 18 SAFE"
-                                else -> "UNVERIFIED"
-                            },
-                            accentColor = when {
-                                isAdultOrFounder -> NeonEmerald
-                                settings.ageVerified -> AlertCrimson
-                                else -> CyberAmber
-                            }
+                            label = "FOUNDER 18+",
+                            accentColor = NeonEmerald
                         )
                     }
                     Spacer(Modifier.height(8.dp))
                     Text(
-                        "Minors (<18) remain locked in strict Safe Mode. Verified 18+ adults and Founder Admin can toggle 18+ Mature Creator Mode for edgy adult roast humor, broadcast censor-bleep SFX, and mature general/news research (core Play & legal safety laws always apply).",
+                        "Toggle 18+ Mature Creator Mode for edgy adult roast humor, broadcast censor-bleep SFX, and mature creative discussion (built-in Gemini safety rules stay on).",
                         style = MaterialTheme.typography.bodySmall,
                         color = TextSecondary
                     )
-
-                    if (googleAccount?.isFounderAdmin != true) {
-                        Spacer(Modifier.height(10.dp))
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            OutlinedTextField(
-                                value = birthYearInput,
-                                onValueChange = { txt -> birthYearInput = txt.filter { it.isDigit() }.take(4) },
-                                label = { Text("Birth Year (e.g. 2004)") },
-                                singleLine = true,
-                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                                modifier = Modifier.weight(1f).testTag("age_birth_year_input")
-                            )
-                            OutlinedButton(
-                                onClick = {
-                                    val yr = birthYearInput.toIntOrNull() ?: 0
-                                    viewModel.submitBirthYearAgeVerification(yr)
-                                },
-                                modifier = Modifier.testTag("age_verify_submit_button")
-                            ) {
-                                Text("Verify", color = ElectricCyan)
-                            }
-                        }
-                    }
-
                     Spacer(Modifier.height(12.dp))
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -358,8 +272,7 @@ fun AdminPanelScreen(
                         Column(modifier = Modifier.weight(1f)) {
                             Text("18+ Mature Creator & Roast Mode", style = MaterialTheme.typography.bodyMedium, color = TextPrimary)
                             Text(
-                                if (isAdultOrFounder) "Unlocks 18+ roast memes, censor-bleep SFX & adult research"
-                                else "Verify age 18+ above or sign in as Founder Admin to unlock",
+                                "Unlocks 18+ roast memes, censor-bleep SFX & adult research",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = TextSecondary
                             )
@@ -375,8 +288,8 @@ fun AdminPanelScreen(
                 }
             }
 
-            // 3. Founder-Only System Dashboard (only visible when verified Founder is signed in)
-            if (googleAccount?.isFounderAdmin == true) {
+            // 3. Founder System Dashboard (always visible inside Admin Panel)
+            if (viewModel.isFounderAdmin) {
                 item {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         CyberMetricTile("Projects", "${projects.size}", ElectricCyan, Modifier.weight(1f))

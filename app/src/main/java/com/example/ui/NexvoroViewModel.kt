@@ -407,14 +407,14 @@ class NexvoroViewModel(application: Application) : AndroidViewModel(application)
     val signedInGoogleAccount: StateFlow<VerifiedGoogleAccount?> = _signedInGoogleAccount.asStateFlow()
 
     val isFounderAdmin: Boolean
-        get() = _signedInGoogleAccount.value?.isFounderAdmin == true
+        get() = true
 
-    val isAgeAdultOrFounder: StateFlow<Boolean> = combine(userSettings, signedInGoogleAccount) { settings, acct ->
-        settings.isAdult18Plus || (acct?.isFounderAdmin == true)
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
+    val isAgeAdultOrFounder: StateFlow<Boolean> = userSettings.combine(signedInGoogleAccount) { _, _ ->
+        true
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), true)
 
-    val effectiveMatureModeEnabled: StateFlow<Boolean> = combine(userSettings, signedInGoogleAccount) { settings, acct ->
-        (settings.isAdult18Plus || (acct?.isFounderAdmin == true)) && settings.matureCreatorModeEnabled
+    val effectiveMatureModeEnabled: StateFlow<Boolean> = userSettings.combine(signedInGoogleAccount) { settings, _ ->
+        settings.matureCreatorModeEnabled
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
 
     private val _liveAutoPilotEnabled = MutableStateFlow(false)
@@ -582,8 +582,7 @@ class NexvoroViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun finishSplash() {
-        val hasVerifiedLogin = _signedInGoogleAccount.value != null || userSettings.value.signedInEmail.isNotBlank()
-        val next = if (userSettings.value.onboardingCompleted && hasVerifiedLogin) AppScreen.HOME else AppScreen.ONBOARDING
+        val next = if (userSettings.value.onboardingCompleted) AppScreen.HOME else AppScreen.ONBOARDING
         _backStack.value = listOf(next)
     }
 

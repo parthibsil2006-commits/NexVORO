@@ -61,8 +61,7 @@ fun SubscriptionScreen(
     contentPadding: PaddingValues
 ) {
     val settings by viewModel.userSettings.collectAsStateWithLifecycle()
-    val googleAccount by viewModel.signedInGoogleAccount.collectAsStateWithLifecycle()
-    val isFounder = googleAccount?.isFounderAdmin == true
+    val isFounder = viewModel.isFounderAdmin
 
     Column(
         modifier = Modifier
@@ -95,7 +94,7 @@ fun SubscriptionScreen(
                         }
                         Spacer(Modifier.height(8.dp))
                         Text(
-                            "Verified Owner Gmail (${googleAccount?.email}) is active. All Pro Coding, Viral Trend Auto-Edit, AI Image & Video Studio, 18+ Mature Creator Roast/SFX tools, and exclusive Founder Admin controls are unlocked free forever.",
+                            "Owner Access (PS PARTHIB) is active directly inside Nexvoro AI. All Pro Coding, Viral Trend Auto-Edit, AI Image & Video Studio, 18+ Mature Creator tools, and Founder Admin controls are unlocked free.",
                             style = MaterialTheme.typography.bodyMedium,
                             color = TextPrimary
                         )
