@@ -1,4 +1,4 @@
-name: Build Nexvoro Launcher APK
+name: Build Nexvoro AI APK
 
 on:
   push:
@@ -78,10 +78,10 @@ jobs:
           elif [ -f app/google-services.json ]; then
             echo "Using repository app/google-services.json"
           else
-            echo "WARNING: GOOGLE_SERVICES_JSON secret is empty! Firebase Auth will not work in this APK."
+            echo "WARNING: GOOGLE_SERVICES_JSON secret is empty! Firebase AI Logic will not work in this APK."
           fi
 
-      - name: Build Nexvoro Launcher APK
+      - name: Build Nexvoro AI APK
         run: |
           if [ -f ./gradlew ]; then
             chmod +x gradlew
@@ -91,32 +91,34 @@ jobs:
           fi
 
       - name: Rename ready-to-install APK
-        run: cp app/build/outputs/apk/debug/app-debug.apk NexvoroLauncher.apk
+        run: cp app/build/outputs/apk/debug/app-debug.apk NexvoroAI.apk
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: NexvoroLauncher-APK
-          path: NexvoroLauncher.apk
+          name: NexvoroAI-APK
+          path: NexvoroAI.apk
           retention-days: 30
 
       - name: Publish direct APK download on Releases
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
+          RELEASE_TITLE="Nexvoro AI APK (Direct Download)"
+          RELEASE_NOTES="Download **NexvoroAI.apk** directly and tap **Install** on Android. Includes Nexvoro Smart AI Chat & Live Voice (Male/Female), Pro Coding Mode, AI Image & Video Generator, Viral YouTube/Web Video Auto-Editor, and Google Sign-In."
           if gh release view latest-apk >/dev/null 2>&1; then
-            gh release upload latest-apk NexvoroLauncher.apk --clobber
-            gh release edit latest-apk --latest
+            gh release upload latest-apk NexvoroAI.apk --clobber
+            gh release edit latest-apk --latest --title "$RELEASE_TITLE" --notes "$RELEASE_NOTES"
           else
-            gh release create latest-apk NexvoroLauncher.apk \
+            gh release create latest-apk NexvoroAI.apk \
               --latest \
-              --title "Nexvoro Launcher APK (Direct Download)" \
-              --notes "Download NexvoroLauncher.apk directly and tap Install in ZArchiver or Android Package Installer."
+              --title "$RELEASE_TITLE" \
+              --notes "$RELEASE_NOTES"
           fi
 
-      - name: Update README with exact Play Store style Download APK button
+      - name: Update README with direct Download APK button
         run: |
-          DIRECT_URL="https://github.com/${{ github.repository }}/releases/download/latest-apk/NexvoroLauncher.apk"
+          DIRECT_URL="https://github.com/${{ github.repository }}/releases/download/latest-apk/NexvoroAI.apk"
           RELEASES_URL="https://github.com/${{ github.repository }}/releases/tag/latest-apk"
           if [ -f README.md ]; then
             python3 - "$DIRECT_URL" "$RELEASES_URL" <<'PY'
@@ -127,13 +129,13 @@ jobs:
           btn_block = (
               "<!-- APK_DOWNLOAD_BUTTON_START -->\n"
               f'<a href="{direct_url}">\n'
-              '  <img src="https://img.shields.io/badge/DOWNLOAD_APK-NexvoroLauncher.apk-00C853?style=for-the-badge&logo=android&logoColor=white" alt="Download NexvoroLauncher.apk" height="58" />\n'
+              '  <img src="https://img.shields.io/badge/DOWNLOAD_APK-NexvoroAI.apk-00C853?style=for-the-badge&logo=android&logoColor=white" alt="Download NexvoroAI.apk" height="58" />\n'
               "</a>\n"
               "<!-- APK_DOWNLOAD_BUTTON_END -->"
           )
           note_block = (
               "<!-- APK_DOWNLOAD_NOTE_START -->\n"
-              "*Tap **DOWNLOAD APK** above to download `NexvoroLauncher.apk` directly, then tap **Install** in ZArchiver or Downloads.*\n"
+              f'*Tap **DOWNLOAD APK** above to download `NexvoroAI.apk` directly ([all releases]({releases_url})), then tap **Install** in Downloads or ZArchiver.*\n'
               "<!-- APK_DOWNLOAD_NOTE_END -->"
           )
           content = re.sub(
@@ -155,7 +157,7 @@ jobs:
             git config user.email "github-actions[bot]@users.noreply.github.com"
             git add README.md
             if ! git diff --cached --quiet; then
-              git commit -m "Enable direct Play Store style APK download button [skip ci]" || true
+              git commit -m "Update direct NexvoroAI.apk download button [skip ci]" || true
               git push || true
             fi
           fi
