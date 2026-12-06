@@ -1,0 +1,515 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#05070D" />
+  <meta name="description" content="Nexvoro AI — Voice-First AI Butler, 16+ Modular Skills, Pro Coding, Personal Memory, Camera OCR, Live Weather, Agent Tasks & Creator Studio by PS PARTHIB" />
+  <title>Nexvoro AI • PS PARTHIB</title>
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="icon" type="image/svg+xml" href="./icon.svg" />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <!-- Safety PIN Lock Overlay -->
+  <div id="pinLockOverlay" class="overlay hidden" role="dialog" aria-modal="true" aria-label="Safety PIN Lock">
+    <div class="glass-card modal-card">
+      <div class="badge badge-emerald">SAFETY LOCK ACTIVE</div>
+      <h2>Unlock Nexvoro AI</h2>
+      <p class="muted">Enter your 4–6 digit PIN to access private chats, memories, and admin controls.</p>
+      <input id="pinUnlockInput" type="password" inputmode="numeric" maxlength="6" placeholder="Enter PIN" class="cyber-input" />
+      <p id="pinUnlockError" class="error-text hidden"></p>
+      <button id="pinUnlockBtn" class="btn-primary full-width">Unlock Now</button>
+    </div>
+  </div>
+
+  <!-- Local Profile Login Overlay -->
+  <div id="loginOverlay" class="overlay hidden" role="dialog" aria-modal="true" aria-label="Nexvoro AI Login">
+    <div class="glass-card modal-card">
+      <img src="./icon.svg" alt="Nexvoro AI Logo" class="login-logo" />
+      <div class="badge badge-cyan">ZERO-CLOUD • LOCAL LOGIN</div>
+      <h1>Welcome to Nexvoro AI</h1>
+      <p class="muted">Sign in locally — no Firebase or Google Cloud required. Logging in with the Founder email unlocks full Admin controls.</p>
+      <label class="field-label" for="loginNameInput">Your Name</label>
+      <input id="loginNameInput" type="text" value="PS PARTHIB" placeholder="Your name" class="cyber-input" />
+      <label class="field-label" for="loginEmailInput">Email</label>
+      <input id="loginEmailInput" type="email" value="parthib.sil2006@gmail.com" placeholder="you@example.com" class="cyber-input" />
+      <label class="field-label" for="loginApiKeyInput">Free Gemini API Key (Optional — can add later in Settings)</label>
+      <input id="loginApiKeyInput" type="password" placeholder="Paste Gemini API key from aistudio.google.com/apikey" class="cyber-input" />
+      <button id="loginSubmitBtn" class="btn-primary full-width">Enter Nexvoro AI</button>
+      <p class="tiny-note">Saved privately on your device only. Never uploaded to any external server.</p>
+    </div>
+  </div>
+
+  <!-- Sensitive Action Confirmation Modal -->
+  <div id="confirmOverlay" class="overlay hidden" role="dialog" aria-modal="true" aria-label="Confirm Action">
+    <div class="glass-card modal-card">
+      <div class="badge badge-amber">CONFIRMATION REQUIRED</div>
+      <h3 id="confirmTitle">Confirm Action</h3>
+      <p id="confirmBody" class="muted"></p>
+      <div class="row gap-sm">
+        <button id="confirmCancelBtn" class="btn-ghost flex-1">Cancel</button>
+        <button id="confirmProceedBtn" class="btn-primary flex-1">Confirm &amp; Run</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- App Shell -->
+  <div class="app-shell">
+    <!-- Top HUD Bar -->
+    <header class="top-bar">
+      <div class="brand-cluster">
+        <img src="./icon.svg" alt="Nexvoro AI" class="brand-icon" />
+        <div>
+          <div class="brand-title">Nexvoro AI</div>
+          <div id="topStatusSubtitle" class="brand-subtitle">PS PARTHIB • Online</div>
+        </div>
+      </div>
+      <div class="top-actions">
+        <button id="quickApiBtn" class="icon-pill" title="Gemini API Key & Status" aria-label="API Key Status">
+          <span id="apiDot" class="status-dot dot-amber"></span>
+          <span id="apiDotLabel">API Key</span>
+        </button>
+        <button id="openAdminTopBtn" class="icon-pill pill-emerald" title="Founder Admin Panel" aria-label="Founder Admin Panel">
+          Admin
+        </button>
+      </div>
+    </header>
+
+    <!-- Toast Banner -->
+    <div id="toastBanner" class="toast hidden" role="status" aria-live="polite"></div>
+
+    <!-- Main Scrollable Viewport -->
+    <main class="main-content">
+
+      <!-- TAB 1: NEXVORO AI HUB (Chat, Skills, Memory, OCR, Agent, Weather/News) -->
+      <section id="view-chat" class="view-section active" aria-label="Nexvoro AI Chat Hub">
+        <!-- Quick Modes Row -->
+        <div class="chip-strip">
+          <button id="toggleProCodeBtn" class="chip">Pro Coding: OFF</button>
+          <button id="toggleAutoSpeakBtn" class="chip chip-active">Voice Reply: ON</button>
+          <button id="toggleWebSearchBtn" class="chip chip-active">Live Search: ON</button>
+          <button id="newThreadBtn" class="chip">+ New Chat</button>
+          <button id="openThreadsBtn" class="chip">History</button>
+        </div>
+
+        <!-- Sub-Panels Switcher -->
+        <div class="subtab-bar">
+          <button class="subtab active" data-subpanel="chatMain">Chat &amp; Vision</button>
+          <button class="subtab" data-subpanel="skillsPanel">16+ Skills</button>
+          <button class="subtab" data-subpanel="memoryPanel">Memory</button>
+          <button class="subtab" data-subpanel="agentPanel">Agent Tasks</button>
+          <button class="subtab" data-subpanel="liveInfoPanel">Weather &amp; Tools</button>
+        </div>
+
+        <!-- Subpanel: Chat Main -->
+        <div id="subpanel-chatMain" class="subpanel active">
+          <!-- Saved Threads Drawer (toggleable) -->
+          <div id="threadsDrawer" class="glass-card compact-card hidden">
+            <div class="row between">
+              <strong>Saved Chat Threads</strong>
+              <button id="closeThreadsBtn" class="btn-mini">Close</button>
+            </div>
+            <div id="threadsList" class="stack-xs mt-xs"></div>
+          </div>
+
+          <!-- Active Skills & Attachment Preview -->
+          <div id="activeSkillBanner" class="skill-banner hidden"></div>
+          <div id="attachmentPreviewBar" class="glass-card compact-card hidden">
+            <div class="row between">
+              <div class="row gap-sm">
+                <img id="attachmentThumb" alt="Selected photo preview" class="attach-thumb" />
+                <div>
+                  <strong id="attachmentName">Photo attached</strong>
+                  <div class="tiny-note">Ready for Camera Vision or 1-Tap OCR</div>
+                </div>
+              </div>
+              <div class="row gap-xs">
+                <button id="quickOcrBtn" class="btn-mini btn-cyan">1-Tap OCR</button>
+                <button id="removeAttachBtn" class="btn-mini">Remove</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Chat Feed -->
+          <div id="chatMessages" class="chat-feed" aria-live="polite"></div>
+
+          <!-- Quick Prompt Suggestions -->
+          <div id="quickPrompts" class="chip-strip compact-strip">
+            <button class="chip quick-prompt-chip" data-prompt="Set a 5 minute timer">Set 5m timer</button>
+            <button class="chip quick-prompt-chip" data-prompt="Check today's weather">Live Weather</button>
+            <button class="chip quick-prompt-chip" data-prompt="Write a viral YouTube Short script in Bengali about AI">Viral Script</button>
+            <button class="chip quick-prompt-chip" data-prompt="Remember that my name is PS PARTHIB and I build AI apps">Save Memory</button>
+          </div>
+
+          <!-- Composer Bar -->
+          <div class="composer-bar glass-card">
+            <label class="icon-btn" title="Camera / Photo OCR" aria-label="Attach photo or camera">
+              <input id="photoInput" type="file" accept="image/*" capture="environment" class="sr-only" />
+              <span>📷</span>
+            </label>
+            <button id="chatMicBtn" class="icon-btn" title="Tap to Speak" aria-label="Speak with microphone">🎙️</button>
+            <textarea id="chatInput" rows="1" placeholder="Ask Nexvoro AI anything or tap mic..." class="composer-input"></textarea>
+            <button id="sendChatBtn" class="btn-send" aria-label="Send message">➤</button>
+          </div>
+          <div id="chatMicStatus" class="tiny-note mic-status-line"></div>
+        </div>
+
+        <!-- Subpanel: 16+ Modular Skills Hub -->
+        <div id="subpanel-skillsPanel" class="subpanel hidden">
+          <div class="glass-card">
+            <div class="row between">
+              <div>
+                <h3>16+ Modular Skill Playbooks</h3>
+                <p class="muted">Toggle or pin skills to shape Nexvoro AI's expertise, or create your own custom skill.</p>
+              </div>
+              <span id="skillsCountBadge" class="badge badge-cyan">16 Active</span>
+            </div>
+            <div class="stack-xs mt-sm">
+              <input id="customSkillName" type="text" placeholder="Custom Skill Name (e.g. Bengali Rap Writer)" class="cyber-input" />
+              <textarea id="customSkillPrompt" rows="2" placeholder="Instructions for how Nexvoro AI should behave when this skill is active..." class="cyber-input"></textarea>
+              <button id="addCustomSkillBtn" class="btn-primary">Add Custom Skill</button>
+            </div>
+          </div>
+          <div id="skillsGrid" class="cards-grid mt-sm"></div>
+        </div>
+
+        <!-- Subpanel: Persistent Personal Memory -->
+        <div id="subpanel-memoryPanel" class="subpanel hidden">
+          <div class="glass-card">
+            <h3>Persistent Personal Memory</h3>
+            <p class="muted">Everything saved here is automatically remembered by Nexvoro AI in every chat &amp; voice session.</p>
+            <div class="row gap-xs mt-sm">
+              <select id="memoryCategory" class="cyber-select">
+                <option value="Identity">Identity</option>
+                <option value="Preference">Preference</option>
+                <option value="Routine">Routine</option>
+                <option value="Goal">Goal</option>
+              </select>
+              <input id="memoryInput" type="text" placeholder="e.g. I prefer short replies in Bengali" class="cyber-input flex-1" />
+            </div>
+            <button id="addMemoryBtn" class="btn-primary full-width mt-xs">Save to Memory</button>
+          </div>
+          <div id="memoryList" class="stack-sm mt-sm"></div>
+        </div>
+
+        <!-- Subpanel: Autonomous Agent Tasks -->
+        <div id="subpanel-agentPanel" class="subpanel hidden">
+          <div class="glass-card">
+            <div class="badge badge-violet">AUTONOMOUS AGENT</div>
+            <h3>Multi-Step Goal Planner</h3>
+            <p class="muted">Give Nexvoro AI a goal. It breaks it into ordered steps, runs safe steps automatically, and pauses for your 1-tap approval before sensitive actions.</p>
+            <textarea id="agentGoalInput" rows="2" placeholder="e.g. Plan a 7-day YouTube Shorts launch for Nexvoro AI and draft the email announcement" class="cyber-input mt-xs"></textarea>
+            <button id="runAgentBtn" class="btn-primary full-width mt-xs">Plan &amp; Execute Goal</button>
+          </div>
+          <div id="agentPlanContainer" class="stack-sm mt-sm"></div>
+        </div>
+
+        <!-- Subpanel: Live Weather, Timer & Phone Actions -->
+        <div id="subpanel-liveInfoPanel" class="subpanel hidden">
+          <div class="glass-card">
+            <div class="badge badge-cyan">LIVE WEATHER (OPEN-METEO)</div>
+            <h3>Real-Time Weather</h3>
+            <div class="row gap-xs mt-xs">
+              <input id="weatherCityInput" type="text" placeholder="Enter city (e.g. Kolkata, Dhaka, Delhi)" value="Kolkata" class="cyber-input flex-1" />
+              <button id="fetchWeatherBtn" class="btn-primary">Check</button>
+            </div>
+            <div id="weatherResult" class="result-box mt-sm muted">Tap Check to load live temperature, wind &amp; conditions.</div>
+          </div>
+
+          <div class="glass-card mt-sm">
+            <div class="badge badge-emerald">BUILT-IN TIMER &amp; PHONE COMMANDS</div>
+            <h3>Countdown Timer &amp; Quick Actions</h3>
+            <div class="row gap-xs mt-xs">
+              <input id="timerMinutesInput" type="number" min="1" max="180" value="5" class="cyber-input" style="max-width: 96px;" />
+              <button id="startTimerBtn" class="btn-primary flex-1">Start Timer</button>
+              <button id="stopTimerBtn" class="btn-ghost">Reset</button>
+            </div>
+            <div id="timerDisplay" class="timer-readout">00:00</div>
+            <div class="quick-actions-grid mt-sm">
+              <button class="btn-ghost" data-phone-action="call">📞 Dial Call (Confirm)</button>
+              <button class="btn-ghost" data-phone-action="sms">💬 Send SMS (Confirm)</button>
+              <button class="btn-ghost" data-phone-action="email">✉️ Draft Email (Confirm)</button>
+              <button class="btn-ghost" data-phone-action="calendar">📅 Add Calendar Event</button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 2: NEXVORO LIVE VOICE STUDIO -->
+      <section id="view-voice" class="view-section hidden" aria-label="NEXVORO Live Voice Studio">
+        <div class="glass-card voice-hero-card">
+          <div class="row between full-width">
+            <span class="badge badge-cyan">NEXVORO LIVE VOICE</span>
+            <button id="wakeModeToggleBtn" class="btn-mini">Wake Word: OFF</button>
+          </div>
+
+          <button id="voiceOrbBtn" class="voice-orb" aria-label="Tap to talk to Nexvoro AI">
+            <span class="orb-ring ring-1"></span>
+            <span class="orb-ring ring-2"></span>
+            <span id="voiceOrbIcon" class="orb-core">🎙️</span>
+          </button>
+
+          <h2 id="voiceStateTitle">Tap Orb to Speak</h2>
+          <p id="voiceLiveTranscript" class="muted center-text">Tap-to-talk sends your speech directly. Turn Wake Word ON for hands-free "Hey Nexvoro".</p>
+
+          <div class="row gap-sm full-width mt-sm">
+            <button id="stopSpeakingBtn" class="btn-ghost flex-1">⏹ Stop Voice</button>
+            <button id="testVoiceBtn" class="btn-ghost flex-1">🔊 Test Voice</button>
+          </div>
+        </div>
+
+        <div class="glass-card mt-sm">
+          <h3>Neural Voice Controls</h3>
+          <div class="row gap-xs mt-xs">
+            <button id="voiceMaleBtn" class="chip chip-active flex-1">Male Voice (Deep)</button>
+            <button id="voiceFemaleBtn" class="chip flex-1">Female Voice (Crisp)</button>
+          </div>
+
+          <label class="field-label mt-sm" for="voiceLangSelect">Language</label>
+          <select id="voiceLangSelect" class="cyber-select full-width">
+            <option value="en-US">English (en-US)</option>
+            <option value="bn-IN">Bengali / বাংলা (bn-IN)</option>
+            <option value="hi-IN">Hindi / हिन्दी (hi-IN)</option>
+            <option value="es-ES">Spanish (es-ES)</option>
+            <option value="ar-SA">Arabic (ar-SA)</option>
+            <option value="fr-FR">French (fr-FR)</option>
+            <option value="ja-JP">Japanese (ja-JP)</option>
+            <option value="de-DE">German (de-DE)</option>
+          </select>
+
+          <label class="field-label mt-sm" for="voiceRateSlider">Speech Speed: <span id="voiceRateVal">1.05x</span></label>
+          <input id="voiceRateSlider" type="range" min="0.7" max="1.4" step="0.05" value="1.05" class="cyber-slider" />
+
+          <label class="field-label mt-xs" for="voicePitchSlider">Voice Pitch: <span id="voicePitchVal">0.92</span></label>
+          <input id="voicePitchSlider" type="range" min="0.6" max="1.4" step="0.04" value="0.92" class="cyber-slider" />
+        </div>
+
+        <div id="voiceLastReplyCard" class="glass-card mt-sm hidden">
+          <div class="badge badge-emerald">LAST NEXVORO REPLY</div>
+          <p id="voiceLastReplyText" class="mt-xs"></p>
+        </div>
+      </section>
+
+      <!-- TAB 3: CREATOR & VIDEO STUDIO -->
+      <section id="view-studio" class="view-section hidden" aria-label="Creator Studio">
+        <div class="subtab-bar">
+          <button class="subtab active" data-studio="thumbnail">Thumbnail Studio</button>
+          <button class="subtab" data-studio="video">Video &amp; Shorts</button>
+          <button class="subtab" data-studio="seo">SEO &amp; Flop Doctor</button>
+          <button class="subtab" data-studio="docs">Scripts Vault</button>
+        </div>
+
+        <!-- Studio: Canvas Thumbnail Studio -->
+        <div id="studio-thumbnail" class="studio-panel active">
+          <div class="glass-card">
+            <div class="badge badge-magenta">1280×720 HD THUMBNAIL STUDIO</div>
+            <h3>Gaming &amp; Viral Thumbnail Maker</h3>
+            <canvas id="thumbCanvas" width="1280" height="720" class="thumb-canvas mt-xs"></canvas>
+            <div class="stack-xs mt-sm">
+              <label class="btn-ghost full-width center-text">
+                <input id="thumbImageInput" type="file" accept="image/*" class="sr-only" />
+                Upload Background Photo / Gameplay Frame
+              </label>
+              <input id="thumbTopText" type="text" value="NEXVORO AI" placeholder="Top Headline" class="cyber-input" />
+              <input id="thumbBottomText" type="text" value="100% INSANE CLUTCH!" placeholder="Bottom Punchline" class="cyber-input" />
+              <select id="thumbThemeSelect" class="cyber-select full-width">
+                <option value="cyan">Electric Cyan Neon</option>
+                <option value="crimson">Viral Crimson Rage</option>
+                <option value="gold">Cyber Gold Pro</option>
+                <option value="violet">Obsidian Violet Glow</option>
+              </select>
+              <button id="downloadThumbBtn" class="btn-primary full-width">Download HD PNG Thumbnail</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Studio: Browser Video Trimmer & Shorts Framing -->
+        <div id="studio-video" class="studio-panel hidden">
+          <div class="glass-card">
+            <div class="badge badge-cyan">BROWSER VIDEO &amp; 9:16 SHORTS STUDIO</div>
+            <h3>Import Gameplay, Trim &amp; Preview Shorts</h3>
+            <label class="btn-primary full-width center-text mt-xs">
+              <input id="videoFileInput" type="file" accept="video/*" class="sr-only" />
+              Select Gameplay Video from Device
+            </label>
+            <div id="videoStageWrap" class="video-stage ratio-16-9 mt-sm hidden">
+              <video id="studioVideoPlayer" controls playsinline></video>
+              <div id="videoCaptionOverlay" class="video-caption-overlay"></div>
+            </div>
+            <div id="videoControlsBox" class="stack-xs mt-sm hidden">
+              <div class="row gap-xs">
+                <button id="ratio169Btn" class="chip chip-active flex-1">16:9 YouTube</button>
+                <button id="ratio916Btn" class="chip flex-1">9:16 Shorts</button>
+              </div>
+              <div class="row gap-xs">
+                <div class="flex-1">
+                  <label class="field-label" for="trimStartInput">Trim Start (sec)</label>
+                  <input id="trimStartInput" type="number" min="0" step="0.5" value="0" class="cyber-input" />
+                </div>
+                <div class="flex-1">
+                  <label class="field-label" for="trimEndInput">Trim End (sec)</label>
+                  <input id="trimEndInput" type="number" min="1" step="0.5" value="15" class="cyber-input" />
+                </div>
+              </div>
+              <input id="videoCaptionInput" type="text" placeholder="Viral Caption Overlay (e.g. WAIT FOR THE END 🔥)" class="cyber-input" />
+              <div class="row gap-xs">
+                <button id="previewTrimBtn" class="btn-ghost flex-1">▶ Preview Trim</button>
+                <button id="aiAnalyzeVideoBtn" class="btn-primary flex-1">✨ AI Highlight &amp; Edit Plan</button>
+              </div>
+              <div id="videoAiPlanOutput" class="result-box hidden"></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Studio: YouTube SEO, Scriptwriter & Flop Doctor -->
+        <div id="studio-seo" class="studio-panel hidden">
+          <div class="glass-card">
+            <div class="badge badge-emerald">AI CREATOR GROWTH ENGINE</div>
+            <h3>SEO Pack, Viral Script &amp; Flop Doctor</h3>
+            <select id="creatorToolMode" class="cyber-select full-width mt-xs">
+              <option value="seo">YouTube Viral Titles, Description &amp; Hashtags</option>
+              <option value="script">60s Viral Shorts Script + Hook</option>
+              <option value="flop">Flop Doctor (Diagnose Low Views &amp; Fix CTR)</option>
+              <option value="image_prompt">Ultra-Detailed AI Image / Video Prompt Pack</option>
+            </select>
+            <textarea id="creatorTopicInput" rows="3" placeholder="Enter your video topic, game, or title (e.g. Free Fire 1v4 Clutch in Bengali)..." class="cyber-input mt-xs"></textarea>
+            <div class="row gap-xs mt-xs">
+              <button id="runCreatorToolBtn" class="btn-primary flex-1">Generate with Nexvoro AI</button>
+              <button id="saveCreatorDocBtn" class="btn-ghost">Save Doc</button>
+            </div>
+            <div id="creatorToolOutput" class="result-box mt-sm muted">Your AI creator output will appear here.</div>
+          </div>
+        </div>
+
+        <!-- Studio: Saved Scripts & Docs Vault -->
+        <div id="studio-docs" class="studio-panel hidden">
+          <div class="glass-card">
+            <h3>Saved Scripts &amp; Docs Vault</h3>
+            <p class="muted">All scripts, SEO packs, and notes saved locally on your device.</p>
+          </div>
+          <div id="docsList" class="stack-sm mt-sm"></div>
+        </div>
+      </section>
+
+      <!-- TAB 4: FOUNDER ADMIN PANEL & SETTINGS -->
+      <section id="view-admin" class="view-section hidden" aria-label="Founder Admin Panel">
+        <div class="glass-card highlight-card">
+          <div class="row between">
+            <div>
+              <div id="adminRoleBadge" class="badge badge-cyan">SIGNED IN USER</div>
+              <h2 id="adminProfileName" class="mt-xs">Guest</h2>
+              <p id="adminProfileEmail" class="cyan-text">Not signed in</p>
+            </div>
+            <button id="switchAccountBtn" class="btn-mini">Sign Out</button>
+          </div>
+          <div class="metrics-row mt-sm">
+            <div class="metric-box">
+              <div id="metricChats" class="metric-val">0</div>
+              <div class="metric-lbl">Chats</div>
+            </div>
+            <div class="metric-box">
+              <div id="metricMemories" class="metric-val">0</div>
+              <div class="metric-lbl">Memories</div>
+            </div>
+            <div class="metric-box">
+              <div id="metricDocs" class="metric-val">0</div>
+              <div class="metric-lbl">Docs</div>
+            </div>
+            <div class="metric-box">
+              <div id="metricSkills" class="metric-val">16</div>
+              <div class="metric-lbl">Skills</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Locked Notice for Non-Founder Users -->
+        <div id="founderLockedCard" class="glass-card mt-sm hidden">
+          <div class="badge badge-amber">FOUNDER ADMIN LOCKED</div>
+          <h3>Owner Access Required</h3>
+          <p class="muted">Founder Admin controls are restricted strictly to the Founder Gmail account. Sign out and log in with your authorized Founder Gmail to open Admin Panel controls.</p>
+          <button id="reloginFounderBtn" class="btn-primary full-width mt-xs">Sign Out &amp; Login with Founder Gmail</button>
+        </div>
+
+        <!-- Founder-Only Controls (Visible ONLY when logged in with parthib.sil2006@gmail.com) -->
+        <div id="founderControlsCard" class="glass-card mt-sm hidden">
+          <div class="badge badge-emerald">FOUNDER ADMIN UNLOCKED</div>
+          <h3>Founder Owner Controls (PS PARTHIB)</h3>
+          <label class="toggle-row">
+            <span>18+ Mature Creator / Roast Mode</span>
+            <input id="matureModeToggle" type="checkbox" />
+          </label>
+          <label class="toggle-row">
+            <span>Live Google Search Grounding</span>
+            <input id="adminWebSearchToggle" type="checkbox" checked />
+          </label>
+          <label class="field-label mt-xs" for="adminGoogleClientIdInput">Google OAuth Web Client ID (Optional for 1-Tap Google Sign-In)</label>
+          <div class="row gap-xs">
+            <input id="adminGoogleClientIdInput" type="text" placeholder="xxxxx.apps.googleusercontent.com" class="cyber-input flex-1" />
+            <button id="adminSaveGoogleClientBtn" class="btn-ghost">Save</button>
+          </div>
+          <div class="row gap-xs mt-sm">
+            <button id="clearAllDataBtn" class="btn-danger flex-1">Reset All Local Data</button>
+          </div>
+        </div>
+
+        <div class="glass-card mt-sm">
+          <h3>Gemini AI Connection</h3>
+          <p class="muted">Paste your free Gemini API key from <strong>aistudio.google.com/apikey</strong>. Stored privately in your browser only.</p>
+          <input id="adminApiKeyInput" type="password" placeholder="AIza..." class="cyber-input mt-xs" />
+          <label class="field-label mt-xs" for="adminModelSelect">Gemini Model</label>
+          <select id="adminModelSelect" class="cyber-select full-width">
+            <option value="gemini-2.5-flash">Gemini 2.5 Flash (Fast &amp; Smart — Recommended)</option>
+            <option value="gemini-2.5-pro">Gemini 2.5 Pro (Deep Coding &amp; Reasoning)</option>
+            <option value="gemini-2.0-flash">Gemini 2.0 Flash</option>
+          </select>
+          <div class="row gap-xs mt-xs">
+            <button id="saveApiKeyBtn" class="btn-primary flex-1">Save API Key</button>
+            <button id="testApiKeyBtn" class="btn-ghost">Test Connection</button>
+          </div>
+        </div>
+
+        <div class="glass-card mt-sm">
+          <h3>Safety PIN Lock</h3>
+          <div class="row gap-xs mt-xs">
+            <input id="safetyPinInput" type="password" inputmode="numeric" maxlength="6" placeholder="Set 4–6 digit PIN" class="cyber-input flex-1" />
+            <button id="savePinBtn" class="btn-primary">Save PIN</button>
+            <button id="clearPinBtn" class="btn-ghost">Off</button>
+          </div>
+          <button id="lockNowBtn" class="btn-ghost full-width mt-xs">🔒 Lock App Now</button>
+        </div>
+
+        <div class="glass-card mt-sm">
+          <h3>Install Website as Phone App &amp; Android APK</h3>
+          <p class="muted">In Chrome on Android, tap the top-right menu (⋮) → <strong>Add to Home screen</strong> to install this website as a full-screen Nexvoro AI app.</p>
+          <a href="https://github.com/parthibsil2006-commits/NexVORO/releases/latest" target="_blank" rel="noopener noreferrer" class="btn-ghost full-width center-text mt-xs">
+            Open GitHub Releases (APK)
+          </a>
+        </div>
+      </section>
+    </main>
+
+    <!-- Bottom Mobile Navigation Bar -->
+    <nav class="bottom-nav" aria-label="Main Navigation">
+      <button class="nav-btn active" data-tab="chat">
+        <span class="nav-ico">⚡</span>
+        <span>Nexvoro AI</span>
+      </button>
+      <button class="nav-btn" data-tab="voice">
+        <span class="nav-ico">🎙️</span>
+        <span>Voice Live</span>
+      </button>
+      <button class="nav-btn" data-tab="studio">
+        <span class="nav-ico">🎬</span>
+        <span>Studio</span>
+      </button>
+      <button class="nav-btn" data-tab="admin">
+        <span class="nav-ico">🛡️</span>
+        <span>Admin</span>
+      </button>
+    </nav>
+  </div>
+
+  <script src="./app.js"></script>
+</body>
+</html>
