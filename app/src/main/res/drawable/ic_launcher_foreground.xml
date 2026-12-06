@@ -3,6 +3,6 @@
     <item
         android:width="66dp"
         android:height="66dp"
-        android:drawable="@drawable/img_nexvoro_icon_1796494226682"
+        android:drawable="@drawable/img_nexvoro_ai_icon_1796558621522"
         android:gravity="center" />
 </layer-list>

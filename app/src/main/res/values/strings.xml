@@ -1,20 +1,24 @@
 <resources>
-    <string name="app_name">Nexvoro Launcher</string>
-    <string name="brand_headline">NEXVORO</string>
-    <string name="brand_subtitle">MINECRAFT JAVA EDITION COMPANION &amp; LAUNCHER MANAGER</string>
-    <string name="mojang_disclaimer">Not an official Minecraft product. Not approved by or associated with Mojang or Microsoft.</string>
-    <string name="sign_in_google">Sign in with Google</string>
-    <string name="auth_or_divider">OR</string>
-    <string name="sign_in_phone_otp">Sign in with Mobile Number (OTP)</string>
-    <string name="nav_launcher">Launcher</string>
-    <string name="nav_servers">Multiplayer</string>
-    <string name="nav_mods">Mods &amp; Packs</string>
-    <string name="nav_host">Server Node</string>
-    <string name="nav_hub">Hub &amp; Admin</string>
-    <string name="cd_nexvoro_logo">Nexvoro emblem</string>
-    <string name="cd_hero_banner">Nexvoro futuristic voxel citadel banner</string>
-    <string name="cd_refresh">Refresh data</string>
-    <string name="cd_ping_server">Ping server live</string>
-    <string name="cd_delete">Delete item</string>
-    <string name="cd_edit">Edit item</string>
+    <string name="app_name">Nexvoro AI</string>
+    <string name="brand_wordmark">NEXVORO AI</string>
+    <string name="brand_tagline">YOUR PERSONAL NEXVORO AI FOR LIVE VOICE, EDITING &amp; YOUTUBE</string>
+    <string name="developer_credit">Built for PS PARTHIB • NEXVORO</string>
+
+    <string name="nav_home">Home</string>
+    <string name="nav_studio">Studio</string>
+    <string name="nav_ai_lab">NEXVORO</string>
+    <string name="nav_youtube">YouTube</string>
+    <string name="nav_projects">Projects</string>
+
+    <string name="cd_app_logo">Nexvoro AI cyber prism logo</string>
+    <string name="cd_hero_banner">Nexvoro AI gaming editing studio banner</string>
+    <string name="cd_onboarding_art">Nexvoro AI holographic video timeline artwork</string>
+    <string name="cd_back">Navigate back</string>
+    <string name="cd_settings">Open settings</string>
+    <string name="cd_help">Open help and support</string>
+    <string name="cd_play_pause">Play or pause video preview</string>
+    <string name="cd_export_video">Export edited MP4 video</string>
+    <string name="cd_import_video">Import gameplay video from device</string>
+    <string name="cd_share_file">Share exported file</string>
+    <string name="cd_delete_item">Delete item</string>
 </resources>

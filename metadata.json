@@ -1,6 +1,6 @@
 {
-  "name": "Nexvoro Launcher",
-  "description": "Nexvoro Ultimate Edition — Android launcher manager, official Microsoft OAuth integration, real server status & cross-play explorer, mod/pack manager, and Firebase-backed account & admin dashboard for Minecraft: Java Edition.",
+  "name": "Nexvoro AI",
+  "description": "NEXVORO AI by PS PARTHIB — All-language NEXVORO personal AI assistant with silent animated background mic, wake-word filter, custom voices, live screen/camera troubleshooting, persistent chat/voice capture, one-tap on-device Media3 video auto-editor, YouTube OAuth connect & schedule timer, and Founder Admin Panel.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

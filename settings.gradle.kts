@@ -22,6 +22,6 @@ dependencyResolutionManagement {
   }
 }
 
-rootProject.name = "Nexvoro Launcher"
+rootProject.name = "Nexvoro AI"
 
 include(":app")

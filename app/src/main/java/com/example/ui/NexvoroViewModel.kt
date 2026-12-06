@@ -1,923 +1,2450 @@
 package com.example.ui
 
+import android.app.Application
 import android.content.Intent
+import android.graphics.Bitmap
 import android.net.Uri
 import android.util.Log
-import androidx.lifecycle.ViewModel
+import androidx.core.content.FileProvider
+import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
-import com.example.BuildConfig
-import com.example.data.auth.DeviceCodePollResult
-import com.example.data.auth.MicrosoftAuthService
-import com.example.data.auth.MicrosoftDeviceCodeResponse
-import com.example.data.device.ApkPackageExporter
-import com.example.data.device.ApkPackageSummary
-import com.example.data.device.DeviceTelemetry
-import com.example.data.device.DeviceTelemetryAndPackInspector
-import com.example.data.device.ImportedPackEntry
-import com.example.data.firebase.NexvoroFirestoreRepository
-import com.example.data.minecraft.EngineDownloadProgress
-import com.example.data.minecraft.GameEngineManager
-import com.example.data.minecraft.InstalledGameVersion
-import com.example.data.minecraft.InstalledLocalFile
-import com.example.data.minecraft.MinecraftMetadataService
-import com.example.data.minecraft.MinecraftVersionDetail
-import com.example.data.minecraft.MinecraftVersionEntry
-import com.example.data.minecraft.ModrinthProject
-import com.example.data.minecraft.NativeJavaEngineStatus
-import com.example.data.minecraft.ServerSoftwareBuilds
-import com.example.data.model.AccessTokenRecord
-import com.example.data.model.Announcement
-import com.example.data.model.AppSettings
-import com.example.data.model.AuditLog
-import com.example.data.model.LauncherProfile
-import com.example.data.model.LocalServerConfig
-import com.example.data.model.SavedServer
-import com.example.data.model.UiState
-import com.example.data.model.UserAccount
-import com.example.data.network.MinecraftServerPinger
-import com.example.data.network.ServerPingStatus
-import com.example.data.security.LinkedMinecraftAccount
-import com.example.data.security.SecureTokenVault
-import com.google.firebase.firestore.FirebaseFirestoreException
+import com.example.data.ai.JarvisActionType
+import com.example.data.ai.JarvisAttachment
+import com.example.data.ai.JarvisMessage
+import com.example.data.ai.MemeSuggestionItem
+import com.example.data.ai.NexvoroAiMediaGenerator
+import com.example.data.ai.NexvoroAiService
+import com.example.data.ai.NexvoroJarvisEngine
+import com.example.data.ai.SceneEditPlan
+import com.example.data.ai.SeoMetadataPack
+import com.example.data.ai.TranslationResult
+import com.example.data.local.AspectRatioMode
+import com.example.data.local.ColorGradePreset
+import com.example.data.local.CommentaryLanguage
+import com.example.data.local.CommentaryStyle
+import com.example.data.local.CustomMemeAssetEntity
+import com.example.data.local.DetectedMomentEntity
+import com.example.data.local.ExportRecordEntity
+import com.example.data.local.GameCategory
+import com.example.data.local.NexvoroDatabase
+import com.example.data.local.SavedDocumentEntity
+import com.example.data.local.ScheduledPublishEntity
+import com.example.data.local.TimelineClipEntity
+import com.example.data.local.TransitionPreset
+import com.example.data.local.UserPreferencesRepository
+import com.example.data.local.UserSettings
+import com.example.data.local.VideoProjectEntity
+import com.example.data.media.BuiltInMemeCatalog
+import com.example.data.media.DeviceCapabilityInspector
+import com.example.data.media.DeviceHealthReport
+import com.example.data.media.ImportedVideoInfo
+import com.example.data.media.Media3VideoExporter
+import com.example.data.media.NexvoroViralTrendResearcher
+import com.example.data.media.OriginalMemePreset
+import com.example.data.media.ProceduralSfxEngine
+import com.example.data.media.ThumbnailConfig
+import com.example.data.media.ThumbnailGlowTheme
+import com.example.data.media.ThumbnailRenderer
+import com.example.data.media.TrendingVideoReference
+import com.example.data.media.VideoFrameAndAudioAnalyzer
+import com.example.data.youtube.AuthorizedAnalyticsSnapshot
+import com.example.data.youtube.AuthorizedYouTubeComment
+import com.example.data.youtube.ConnectedYouTubeChannel
+import com.example.data.youtube.GoogleYouTubeAuthManager
+import com.example.data.youtube.LiveChatEntry
+import com.example.data.youtube.VerifiedGoogleAccount
+import com.example.data.youtube.YouTubeAuthFlowResult
+import com.example.data.youtube.YouTubeRepository
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import java.io.File
 import java.text.SimpleDateFormat
+import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 
-data class MicrosoftAuthUiState(
-    val isClientIdConfigured: Boolean = false,
-    val isBusy: Boolean = false,
-    val deviceCode: MicrosoftDeviceCodeResponse? = null,
-    val statusMessage: String? = null,
-    val errorMessage: String? = null,
-    val accounts: List<LinkedMinecraftAccount> = emptyList(),
-    val activeAccountUuid: String? = null
-) {
-    val activeAccount: LinkedMinecraftAccount?
-        get() = accounts.firstOrNull { it.uuid == activeAccountUuid } ?: accounts.firstOrNull()
+private const val TAG = "NexvoroViewModel"
+
+enum class AppScreen(val routeId: String, val title: String) {
+    SPLASH("splash", "Splash"),
+    ONBOARDING("onboarding", "Onboarding"),
+    HOME("home", "Home Dashboard"),
+    IMPORT_GAMEPLAY("import_gameplay", "Import Gameplay"),
+    VIDEO_ANALYSIS("video_analysis", "AI Video Analysis"),
+    EDITING_STUDIO("editing_studio", "AI Editing Studio"),
+    MEME_LIBRARY("meme_library", "Meme Library"),
+    SHORTS_GENERATOR("shorts_generator", "Shorts Generator"),
+    THUMBNAIL_STUDIO("thumbnail_studio", "Thumbnail Studio"),
+    SEO_ASSISTANT("seo_assistant", "SEO & Commentary"),
+    YOUTUBE_CONNECT("youtube_connect", "YouTube Connect"),
+    CHANNEL_DASHBOARD("channel_dashboard", "Channel Dashboard"),
+    ANALYTICS("analytics", "YouTube Analytics"),
+    PROJECTS("projects", "Projects"),
+    EXPORT_CENTER("export_center", "Export Center"),
+    SUBSCRIPTION("subscription", "Free & Pro Plans"),
+    SETTINGS("settings", "Settings"),
+    HELP_SUPPORT("help_support", "Help & Support"),
+    JARVIS_HUB("jarvis_hub", "NEXVORO AI"),
+    FLOP_DOCTOR("flop_doctor", "Flop Doctor & Research"),
+    SCRIPT_DOCS("script_docs", "Scripts & Docs Studio"),
+    LIVE_COPILOT("live_copilot", "Live Stream Co-Pilot"),
+    ADMIN_PANEL("admin_panel", "Founder Admin Panel"),
+    VOICE_STUDIO("voice_studio", "NEXVORO Live")
 }
 
-data class CuratedPublicServer(
-    val name: String,
-    val address: String,
-    val port: Int,
-    val category: String,
-    val crossPlaySupported: Boolean,
-    val bedrockPort: Int,
-    val notes: String
+sealed interface AutoEditUiState {
+    data object Idle : AutoEditUiState
+    data class Running(val progress: Float, val stage: String) : AutoEditUiState
+    data class Completed(
+        val summary: String,
+        val viralResearchInsight: String = "",
+        val downloadedMemePath: String? = null,
+        val downloadedMemeLabel: String = "",
+        val downloadedFilterName: String = "",
+        val filterReason: String = "",
+        val trendingSources: List<TrendingVideoReference> = emptyList(),
+        val scenePlans: List<SceneEditPlan> = emptyList()
+    ) : AutoEditUiState
+    data class Error(val message: String) : AutoEditUiState
+}
+
+sealed interface TranslationUiState {
+    data object Idle : TranslationUiState
+    data object Loading : TranslationUiState
+    data class Success(val result: TranslationResult) : TranslationUiState
+    data class Error(val message: String) : TranslationUiState
+}
+
+sealed interface YouTubeUploadUiState {
+    data object Idle : YouTubeUploadUiState
+    data class Uploading(val progressPercent: Int, val stage: String) : YouTubeUploadUiState
+    data class Success(val message: String, val youtubeVideoId: String = "") : YouTubeUploadUiState
+    data class Error(val message: String) : YouTubeUploadUiState
+}
+
+sealed interface AiMediaGenUiState {
+    data object Idle : AiMediaGenUiState
+    data class Generating(val progress: Float, val stage: String, val isVideo: Boolean) : AiMediaGenUiState
+    data class SuccessImage(val filePath: String, val prompt: String) : AiMediaGenUiState
+    data class SuccessVideo(
+        val videoFilePath: String,
+        val previewImagePath: String,
+        val prompt: String,
+        val durationMs: Long
+    ) : AiMediaGenUiState
+    data class Error(val message: String) : AiMediaGenUiState
+}
+
+data class JarvisSpeakEvent(
+    val text: String,
+    val localeTag: String = "en-US"
 )
 
-class NexvoroViewModel(
-    private val repository: NexvoroFirestoreRepository,
-    private val microsoftAuthService: MicrosoftAuthService,
-    private val metadataService: MinecraftMetadataService,
-    private val serverPinger: MinecraftServerPinger,
-    private val tokenVault: SecureTokenVault,
-    private val deviceInspector: DeviceTelemetryAndPackInspector,
-    private val gameEngineManager: GameEngineManager,
-    private val apkExporter: ApkPackageExporter,
-    val currentUserId: String
-) : ViewModel() {
+sealed interface AiTextState {
+    data object Idle : AiTextState
+    data object Loading : AiTextState
+    data class Streaming(val text: String) : AiTextState
+    data class Success(val text: String) : AiTextState
+    data class Error(val message: String) : AiTextState
+}
 
-    // --- ACCOUNT & ADMIN AUTH ---
-    private val _isAdminVerified = MutableStateFlow(false)
-    val isAdminVerified: StateFlow<Boolean> = _isAdminVerified.asStateFlow()
+sealed interface AnalysisUiState {
+    data object Idle : AnalysisUiState
+    data class Running(val progress: Float, val stage: String) : AnalysisUiState
+    data class Completed(val scopeNote: String, val framesSampled: Int) : AnalysisUiState
+    data class Error(val message: String) : AnalysisUiState
+}
 
-    val userAccount: StateFlow<UiState<UserAccount?>> =
-        repository.observeUserAccount(currentUserId).toUiStateFlow("userAccount")
+sealed interface ExportUiState {
+    data object Idle : ExportUiState
+    data class Exporting(val progressPercent: Int, val stage: String) : ExportUiState
+    data class Success(val outputPath: String, val formatLabel: String, val savedToGallery: Boolean) : ExportUiState
+    data class Error(val message: String) : ExportUiState
+}
 
-    val userTokens: StateFlow<UiState<List<AccessTokenRecord>>> =
-        repository.observeUserAccessTokens(currentUserId).toUiStateFlow("accessTokens")
+sealed interface SeoUiState {
+    data object Idle : SeoUiState
+    data object Loading : SeoUiState
+    data class Success(val pack: SeoMetadataPack) : SeoUiState
+    data class Error(val message: String) : SeoUiState
+}
 
-    val profiles: StateFlow<UiState<List<LauncherProfile>>> =
-        repository.observeLauncherProfiles(currentUserId).toUiStateFlow("profiles")
+sealed interface MemeSuggestUiState {
+    data object Idle : MemeSuggestUiState
+    data object Loading : MemeSuggestUiState
+    data class Success(val items: List<MemeSuggestionItem>) : MemeSuggestUiState
+    data class Error(val message: String) : MemeSuggestUiState
+}
 
-    val savedServers: StateFlow<UiState<List<SavedServer>>> =
-        repository.observeSavedServers(currentUserId).toUiStateFlow("servers")
+data class YouTubeUiState(
+    val isOAuthClientConfigured: Boolean = false,
+    val isLoading: Boolean = false,
+    val channel: ConnectedYouTubeChannel? = null,
+    val comments: List<AuthorizedYouTubeComment> = emptyList(),
+    val analytics: AuthorizedAnalyticsSnapshot? = null,
+    val activeLiveChatId: String = "",
+    val activeLiveTitle: String = "",
+    val liveChatMessages: List<LiveChatEntry> = emptyList(),
+    val statusMessage: String = "",
+    val errorMessage: String = ""
+)
 
-    val localServerConfigs: StateFlow<UiState<List<LocalServerConfig>>> =
-        repository.observeLocalServerConfigs(currentUserId).toUiStateFlow("localServers")
+@OptIn(ExperimentalCoroutinesApi::class)
+class NexvoroViewModel(application: Application) : AndroidViewModel(application) {
 
-    val activeAnnouncements: StateFlow<UiState<List<Announcement>>> =
-        repository.observeActiveAnnouncements(currentUserId).toUiStateFlow("announcements")
+    private val appContext = application.applicationContext
+    private val dao = NexvoroDatabase.getInstance(appContext).nexvoroDao()
+    private val prefsRepo = UserPreferencesRepository(appContext)
+    private val deviceInspector = DeviceCapabilityInspector(appContext)
+    private val frameAnalyzer = VideoFrameAndAudioAnalyzer(appContext)
+    private val videoExporter = Media3VideoExporter(appContext)
+    private val sfxEngine = ProceduralSfxEngine(appContext)
+    private val thumbnailRenderer = ThumbnailRenderer(appContext)
+    private val aiService = NexvoroAiService()
+    private val jarvisEngine = NexvoroJarvisEngine()
+    private val aiMediaGenerator = NexvoroAiMediaGenerator()
+    private val viralTrendResearcher = NexvoroViralTrendResearcher()
+    private val youtubeRepo = YouTubeRepository()
+    private val googleAuthManager = GoogleYouTubeAuthManager(appContext)
+    private var lastYouTubeBearerToken: String = ""
+    private val autoRepliedLiveIds = mutableSetOf<String>()
 
-    val globalSettings: StateFlow<UiState<AppSettings>> =
-        repository.observeGlobalSettings(currentUserId).toUiStateFlow("appSettings")
+    // Navigation backstack across all 18 screens
+    private val _backStack = MutableStateFlow<List<AppScreen>>(listOf(AppScreen.SPLASH))
+    val backStack: StateFlow<List<AppScreen>> = _backStack.asStateFlow()
 
-    // Admin-only streams gated behind verified admin role so non-admins NEVER fire PERMISSION_DENIED queries
-    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
-    val adminUsers: StateFlow<UiState<List<UserAccount>>> = _isAdminVerified
-        .flatMapLatest { isAdmin ->
-            if (isAdmin) repository.observeAllUsersForAdmin(currentUserId) else flowOf(emptyList())
-        }
-        .toUiStateFlow("adminUsers")
+    val currentScreen: AppScreen
+        get() = _backStack.value.lastOrNull() ?: AppScreen.HOME
 
-    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
-    val adminAllTokens: StateFlow<UiState<List<AccessTokenRecord>>> = _isAdminVerified
-        .flatMapLatest { isAdmin ->
-            if (isAdmin) repository.observeAllTokensForAdmin(currentUserId) else flowOf(emptyList())
-        }
-        .toUiStateFlow("adminAllTokens")
+    // Active project selection
+    private val _activeProjectId = MutableStateFlow<Long?>(null)
+    val activeProjectId: StateFlow<Long?> = _activeProjectId.asStateFlow()
 
-    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
-    val adminAnnouncements: StateFlow<UiState<List<Announcement>>> = _isAdminVerified
-        .flatMapLatest { isAdmin ->
-            if (isAdmin) repository.observeAllAnnouncementsForAdmin(currentUserId) else flowOf(emptyList())
-        }
-        .toUiStateFlow("adminAnnouncements")
+    // Room reactive flows
+    val projects: StateFlow<List<VideoProjectEntity>> = dao.observeProjects()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
-    val adminAuditLogs: StateFlow<UiState<List<AuditLog>>> = _isAdminVerified
-        .flatMapLatest { isAdmin ->
-            if (isAdmin) repository.observeAuditLogsForAdmin(currentUserId) else flowOf(emptyList())
-        }
-        .toUiStateFlow("adminAuditLogs")
+    val activeProject: StateFlow<VideoProjectEntity?> = _activeProjectId
+        .flatMapLatest { id -> if (id == null) flowOf(null) else dao.observeProjectById(id) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
 
-    // --- MICROSOFT OAUTH STATE ---
-    private val _msAuthState = MutableStateFlow(
-        MicrosoftAuthUiState(isClientIdConfigured = microsoftAuthService.isClientIdConfigured())
-    )
-    val msAuthState: StateFlow<MicrosoftAuthUiState> = _msAuthState.asStateFlow()
-    private var msPollJob: Job? = null
+    val activeClips: StateFlow<List<TimelineClipEntity>> = _activeProjectId
+        .flatMapLatest { id -> if (id == null) flowOf(emptyList()) else dao.observeClipsForProject(id) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    // --- MOJANG / LOADER / MODRINTH / PAPER METADATA ---
-    private val _mojangVersions = MutableStateFlow<UiState<List<MinecraftVersionEntry>>>(UiState.Loading)
-    val mojangVersions: StateFlow<UiState<List<MinecraftVersionEntry>>> = _mojangVersions.asStateFlow()
+    val activeMoments: StateFlow<List<DetectedMomentEntity>> = _activeProjectId
+        .flatMapLatest { id -> if (id == null) flowOf(emptyList()) else dao.observeMomentsForProject(id) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    private val _selectedVersionDetail = MutableStateFlow<MinecraftVersionDetail?>(null)
-    val selectedVersionDetail: StateFlow<MinecraftVersionDetail?> = _selectedVersionDetail.asStateFlow()
+    val exports: StateFlow<List<ExportRecordEntity>> = dao.observeExports()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    private val _loaderVersions = MutableStateFlow<List<String>>(emptyList())
-    val loaderVersions: StateFlow<List<String>> = _loaderVersions.asStateFlow()
+    val customMemes: StateFlow<List<CustomMemeAssetEntity>> = dao.observeCustomMemes()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    private val _modrinthResults = MutableStateFlow<UiState<List<ModrinthProject>>>(UiState.Success(emptyList()))
-    val modrinthResults: StateFlow<UiState<List<ModrinthProject>>> = _modrinthResults.asStateFlow()
+    val savedDocuments: StateFlow<List<SavedDocumentEntity>> = dao.observeDocuments()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    private val _importedPacks = MutableStateFlow<List<ImportedPackEntry>>(emptyList())
-    val importedPacks: StateFlow<List<ImportedPackEntry>> = _importedPacks.asStateFlow()
+    val scheduledPublishes: StateFlow<List<ScheduledPublishEntity>> = dao.observeScheduledPublishes()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    private val _serverBuilds = MutableStateFlow<ServerSoftwareBuilds?>(null)
-    val serverBuilds: StateFlow<ServerSoftwareBuilds?> = _serverBuilds.asStateFlow()
+    val userSettings: StateFlow<UserSettings> = prefsRepo.settingsFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), UserSettings())
 
-    // --- LIVE SERVER PING MAP (Key = "host:port") ---
-    private val _serverPingMap = MutableStateFlow<Map<String, ServerPingStatus>>(emptyMap())
-    val serverPingMap: StateFlow<Map<String, ServerPingStatus>> = _serverPingMap.asStateFlow()
+    // Device & Import state
+    private val _deviceHealth = MutableStateFlow(deviceInspector.inspectDevice())
+    val deviceHealth: StateFlow<DeviceHealthReport> = _deviceHealth.asStateFlow()
 
-    // --- REAL ANDROID HARDWARE TELEMETRY ---
-    private val _telemetry = MutableStateFlow(deviceInspector.readRealTelemetry())
-    val telemetry: StateFlow<DeviceTelemetry> = _telemetry.asStateFlow()
+    private val _inspectedImport = MutableStateFlow<ImportedVideoInfo?>(null)
+    val inspectedImport: StateFlow<ImportedVideoInfo?> = _inspectedImport.asStateFlow()
 
-    // --- LAUNCH LOGS & RCON CONSOLE ---
-    private val _launchLogs = MutableStateFlow<List<String>>(emptyList())
-    val launchLogs: StateFlow<List<String>> = _launchLogs.asStateFlow()
+    private val _importError = MutableStateFlow<String?>(null)
+    val importError: StateFlow<String?> = _importError.asStateFlow()
 
-    private val _rconConsoleLines = MutableStateFlow<List<String>>(
-        listOf("[NEXVORO RCON] Ready. Configure host, port, and RCON password to send live commands to your Paper/Purpur/Fabric server.")
-    )
-    val rconConsoleLines: StateFlow<List<String>> = _rconConsoleLines.asStateFlow()
+    private val _cacheSizeBytes = MutableStateFlow(deviceInspector.getCacheSizeBytes())
+    val cacheSizeBytes: StateFlow<Long> = _cacheSizeBytes.asStateFlow()
 
-    private val _rconBusy = MutableStateFlow(false)
-    val rconBusy: StateFlow<Boolean> = _rconBusy.asStateFlow()
+    // AI & Media states
+    private val _analysisState = MutableStateFlow<AnalysisUiState>(AnalysisUiState.Idle)
+    val analysisState: StateFlow<AnalysisUiState> = _analysisState.asStateFlow()
 
-    // --- SNACKBAR / FEEDBACK MESSAGE ---
-    private val _toastMessage = MutableStateFlow<String?>(null)
-    val toastMessage: StateFlow<String?> = _toastMessage.asStateFlow()
+    private val _exportState = MutableStateFlow<ExportUiState>(ExportUiState.Idle)
+    val exportState: StateFlow<ExportUiState> = _exportState.asStateFlow()
 
-    // --- ACTIVE LAUNCHER PROFILE SELECTION ---
-    private val _selectedProfileId = MutableStateFlow<String?>(null)
-    val selectedProfileId: StateFlow<String?> = _selectedProfileId.asStateFlow()
+    private val _commentaryState = MutableStateFlow<AiTextState>(AiTextState.Idle)
+    val commentaryState: StateFlow<AiTextState> = _commentaryState.asStateFlow()
 
-    // --- REAL GAME FILE & ENGINE INSTALLER STATE ---
-    val engineDownloadProgress: StateFlow<EngineDownloadProgress> = gameEngineManager.downloadProgress
+    private val _seoState = MutableStateFlow<SeoUiState>(SeoUiState.Idle)
+    val seoState: StateFlow<SeoUiState> = _seoState.asStateFlow()
 
-    private val _installedVersions = MutableStateFlow<List<InstalledGameVersion>>(emptyList())
-    val installedVersions: StateFlow<List<InstalledGameVersion>> = _installedVersions.asStateFlow()
+    private val _memeSuggestState = MutableStateFlow<MemeSuggestUiState>(MemeSuggestUiState.Idle)
+    val memeSuggestState: StateFlow<MemeSuggestUiState> = _memeSuggestState.asStateFlow()
 
-    private val _installedMods = MutableStateFlow<List<InstalledLocalFile>>(emptyList())
-    val installedMods: StateFlow<List<InstalledLocalFile>> = _installedMods.asStateFlow()
+    private val _commentReplyState = MutableStateFlow<AiTextState>(AiTextState.Idle)
+    val commentReplyState: StateFlow<AiTextState> = _commentReplyState.asStateFlow()
 
-    private val _installedResourcePacks = MutableStateFlow<List<InstalledLocalFile>>(emptyList())
-    val installedResourcePacks: StateFlow<List<InstalledLocalFile>> = _installedResourcePacks.asStateFlow()
+    private val _analyticsAdviceState = MutableStateFlow<AiTextState>(AiTextState.Idle)
+    val analyticsAdviceState: StateFlow<AiTextState> = _analyticsAdviceState.asStateFlow()
 
-    private val _installedShaderPacks = MutableStateFlow<List<InstalledLocalFile>>(emptyList())
-    val installedShaderPacks: StateFlow<List<InstalledLocalFile>> = _installedShaderPacks.asStateFlow()
-
-    private val _installedServerJars = MutableStateFlow<List<InstalledLocalFile>>(emptyList())
-    val installedServerJars: StateFlow<List<InstalledLocalFile>> = _installedServerJars.asStateFlow()
-
-    private val _nativeEngines = MutableStateFlow<List<NativeJavaEngineStatus>>(emptyList())
-    val nativeEngines: StateFlow<List<NativeJavaEngineStatus>> = _nativeEngines.asStateFlow()
-
-    // --- IN-APP APK BACKUP EXPORTER & HUB SECTION ROUTING ---
-    private val _apkSummary = MutableStateFlow(apkExporter.readApkPackageSummary())
-    val apkSummary: StateFlow<ApkPackageSummary> = _apkSummary.asStateFlow()
-
-    private val _isExportingApk = MutableStateFlow(false)
-    val isExportingApk: StateFlow<Boolean> = _isExportingApk.asStateFlow()
-
-    private val _hubSectionRequest = MutableStateFlow<String?>(null)
-    val hubSectionRequest: StateFlow<String?> = _hubSectionRequest.asStateFlow()
-
-    val curatedDirectoryServers: List<CuratedPublicServer> = listOf(
-        CuratedPublicServer(
-            name = "Hypixel Network",
-            address = "mc.hypixel.net",
-            port = 25565,
-            category = "MINIGAMES",
-            crossPlaySupported = false,
-            bedrockPort = 19132,
-            notes = "Java Edition only. Requires legitimate Microsoft Minecraft Java account."
-        ),
-        CuratedPublicServer(
-            name = "2b2t Anarchy",
-            address = "2b2t.org",
-            port = 25565,
-            category = "SURVIVAL",
-            crossPlaySupported = false,
-            bedrockPort = 19132,
-            notes = "Java Edition survival anarchy. Official Minecraft account required."
-        ),
-        CuratedPublicServer(
-            name = "GeyserMC Test Server",
-            address = "test.geysermc.org",
-            port = 25565,
-            category = "CROSSPLAY",
-            crossPlaySupported = true,
-            bedrockPort = 19132,
-            notes = "Official Geyser/Floodgate reference server demonstrating Java-Bedrock cross-play."
-        ),
-        CuratedPublicServer(
-            name = "CubeCraft Java/Bedrock",
-            address = "play.cubecraft.net",
-            port = 25565,
-            category = "CROSSPLAY",
-            crossPlaySupported = true,
-            bedrockPort = 19132,
-            notes = "Supports Java & Bedrock endpoints depending on server network routing."
+    // NEXVORO AI HUD, Voice, Live Screen/Camera Fix, Auto-Edit, Translator & Flop Doctor states
+    private val _jarvisMessages = MutableStateFlow(
+        listOf(
+            JarvisMessage(
+                isUser = false,
+                text = "Welcome back, PS PARTHIB. NEXVORO AI is online and ready for anything — Pro Coding, Math & Study Tutor, Live News & Web Research, Screen/Camera Troubleshooting, Video Auto-Edit, YouTube Growth, Scripts, and 100+ Languages. Say \"Nexvoro\" anytime or ask me anything!",
+                action = JarvisActionType.OPEN_STUDIO,
+                actionNote = "Open Editing Studio",
+                voiceLocaleTag = "en-US",
+                followUpSuggestions = listOf(
+                    "Write a complete website or app code",
+                    "Today's top tech & gaming news",
+                    "Write a viral YouTube script in Bengali"
+                )
+            )
         )
     )
+    val jarvisMessages: StateFlow<List<JarvisMessage>> = _jarvisMessages.asStateFlow()
+
+    val chatSessions: StateFlow<List<com.example.data.local.NexvoroChatSessionEntity>> = dao.observeChatSessions()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    private val _activeChatSessionId = MutableStateFlow("session_default")
+    val activeChatSessionId: StateFlow<String> = _activeChatSessionId.asStateFlow()
+
+    private val _proCodingModeEnabled = MutableStateFlow(false)
+    val proCodingModeEnabled: StateFlow<Boolean> = _proCodingModeEnabled.asStateFlow()
+
+    private val _jarvisThinking = MutableStateFlow(false)
+    val jarvisThinking: StateFlow<Boolean> = _jarvisThinking.asStateFlow()
+
+    private val _jarvisSpeakEvent = MutableStateFlow<JarvisSpeakEvent?>(null)
+    val jarvisSpeakEvent: StateFlow<JarvisSpeakEvent?> = _jarvisSpeakEvent.asStateFlow()
+
+    private val _jarvisLanguageMode = MutableStateFlow("AUTO_ENGLISH_DEFAULT")
+    val jarvisLanguageMode: StateFlow<String> = _jarvisLanguageMode.asStateFlow()
+
+    private val _jarvisWebSearchEnabled = MutableStateFlow(true)
+    val jarvisWebSearchEnabled: StateFlow<Boolean> = _jarvisWebSearchEnabled.asStateFlow()
+
+    private val _jarvisAttachment = MutableStateFlow<JarvisAttachment?>(null)
+    val jarvisAttachment: StateFlow<JarvisAttachment?> = _jarvisAttachment.asStateFlow()
+
+    private val _translationState = MutableStateFlow<TranslationUiState>(TranslationUiState.Idle)
+    val translationState: StateFlow<TranslationUiState> = _translationState.asStateFlow()
+
+    private val _youtubeUploadState = MutableStateFlow<YouTubeUploadUiState>(YouTubeUploadUiState.Idle)
+    val youtubeUploadState: StateFlow<YouTubeUploadUiState> = _youtubeUploadState.asStateFlow()
+
+    private val _preferredScheduleHours = MutableStateFlow(0)
+    val preferredScheduleHours: StateFlow<Int> = _preferredScheduleHours.asStateFlow()
+
+    private val _autoEditState = MutableStateFlow<AutoEditUiState>(AutoEditUiState.Idle)
+    val autoEditState: StateFlow<AutoEditUiState> = _autoEditState.asStateFlow()
+
+    private val _aiMediaGenState = MutableStateFlow<AiMediaGenUiState>(AiMediaGenUiState.Idle)
+    val aiMediaGenState: StateFlow<AiMediaGenUiState> = _aiMediaGenState.asStateFlow()
+
+    private val _flopDoctorState = MutableStateFlow<AiTextState>(AiTextState.Idle)
+    val flopDoctorState: StateFlow<AiTextState> = _flopDoctorState.asStateFlow()
+
+    private val _scriptDocState = MutableStateFlow<AiTextState>(AiTextState.Idle)
+    val scriptDocState: StateFlow<AiTextState> = _scriptDocState.asStateFlow()
+
+    private val _liveReplyState = MutableStateFlow<AiTextState>(AiTextState.Idle)
+    val liveReplyState: StateFlow<AiTextState> = _liveReplyState.asStateFlow()
+
+    // Thumbnail Studio state
+    private val _thumbnailConfig = MutableStateFlow(ThumbnailConfig())
+    val thumbnailConfig: StateFlow<ThumbnailConfig> = _thumbnailConfig.asStateFlow()
+
+    private val _thumbnailBgBitmap = MutableStateFlow<Bitmap?>(null)
+    private val _thumbnailPreview = MutableStateFlow<Bitmap?>(null)
+    val thumbnailPreview: StateFlow<Bitmap?> = _thumbnailPreview.asStateFlow()
+
+    private val _thumbnailSavedPath = MutableStateFlow<String?>(null)
+    val thumbnailSavedPath: StateFlow<String?> = _thumbnailSavedPath.asStateFlow()
+
+    // Verified Google Account + Founder Admin state
+    private val _signedInGoogleAccount = MutableStateFlow<VerifiedGoogleAccount?>(null)
+    val signedInGoogleAccount: StateFlow<VerifiedGoogleAccount?> = _signedInGoogleAccount.asStateFlow()
+
+    val isFounderAdmin: Boolean
+        get() = _signedInGoogleAccount.value?.isFounderAdmin == true
+
+    val isAgeAdultOrFounder: StateFlow<Boolean> = combine(userSettings, signedInGoogleAccount) { settings, acct ->
+        settings.isAdult18Plus || (acct?.isFounderAdmin == true)
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
+
+    val effectiveMatureModeEnabled: StateFlow<Boolean> = combine(userSettings, signedInGoogleAccount) { settings, acct ->
+        (settings.isAdult18Plus || (acct?.isFounderAdmin == true)) && settings.matureCreatorModeEnabled
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
+
+    private val _liveAutoPilotEnabled = MutableStateFlow(false)
+    val liveAutoPilotEnabled: StateFlow<Boolean> = _liveAutoPilotEnabled.asStateFlow()
+
+    // YouTube state
+    private val _youtubeState = MutableStateFlow(
+        YouTubeUiState(isOAuthClientConfigured = true)
+    )
+    val youtubeState: StateFlow<YouTubeUiState> = _youtubeState.asStateFlow()
+
+    // Toast / Snackbar banner
+    private val _bannerMessage = MutableStateFlow<String?>(null)
+    val bannerMessage: StateFlow<String?> = _bannerMessage.asStateFlow()
 
     init {
-        loadSavedMicrosoftAccounts()
-        initializeAccountAndAdminStatus()
-        refreshMojangVersions(includeSnapshots = false)
-        fetchServerSoftwareBuilds("PAPER")
-        searchModrinthCatalog(query = "sodium", projectType = "mod", mcVersion = "1.21.4", modLoader = "FABRIC")
-        refreshInstalledEngineFiles()
-    }
-
-    private fun initializeAccountAndAdminStatus() {
+        refreshThumbnailPreview()
         viewModelScope.launch {
-            repository.ensureUserAccountInitialized().onFailure { e ->
-                showToast("Account sync error: ${e.localizedMessage ?: "Check connection"}")
+            runCatching {
+                val allLogs = dao.getAllChatLogs()
+                if (allLogs.isNotEmpty()) {
+                    val latestSessionId = allLogs.last().sessionId
+                    _activeChatSessionId.value = latestSessionId
+                    loadMessagesForSessionInternal(latestSessionId)
+                }
             }
-            val admin = repository.verifyAdminAuthorization(currentUserId)
-            _isAdminVerified.value = admin
+        }
+        viewModelScope.launch {
+            userSettings.collect { s ->
+                if (s.signedInEmail.isNotBlank() && _signedInGoogleAccount.value == null) {
+                    _signedInGoogleAccount.value = VerifiedGoogleAccount(
+                        email = s.signedInEmail,
+                        displayName = s.signedInName.ifBlank { s.signedInEmail.substringBefore("@") },
+                        photoUrl = s.signedInPhotoUrl,
+                        emailVerified = true,
+                        isFounderAdmin = s.signedInEmail.equals(
+                            com.example.data.youtube.FOUNDER_ADMIN_EMAIL,
+                            ignoreCase = true
+                        )
+                    )
+                }
+            }
         }
     }
 
-    private fun loadSavedMicrosoftAccounts() {
-        val (accounts, activeUuid) = tokenVault.loadMinecraftAccounts()
-        _msAuthState.value = _msAuthState.value.copy(
-            accounts = accounts,
-            activeAccountUuid = activeUuid ?: accounts.firstOrNull()?.uuid
+    private fun defaultWelcomeMessage() = JarvisMessage(
+        isUser = false,
+        text = "Welcome back, PS PARTHIB. NEXVORO AI is online and ready for anything — Pro Coding, Math & Study Tutor, Live News & Web Research, Screen/Camera Troubleshooting, Video Auto-Edit, YouTube Growth, Scripts, and 100+ Languages. Every chat & voice session is saved automatically.",
+        action = JarvisActionType.OPEN_STUDIO,
+        actionNote = "Open Editing Studio",
+        voiceLocaleTag = "en-US",
+        followUpSuggestions = listOf(
+            "Write a complete website or app code",
+            "Today's top tech & gaming news",
+            "Write a viral YouTube script in Bengali"
+        )
+    )
+
+    private suspend fun loadMessagesForSessionInternal(sessionId: String) {
+        val saved = dao.getChatLogsForSession(sessionId)
+        _jarvisMessages.value = if (saved.isNotEmpty()) {
+            saved.map { log ->
+                JarvisMessage(
+                    id = log.id,
+                    isUser = log.isUser,
+                    text = log.messageText,
+                    action = runCatching { JarvisActionType.valueOf(log.actionName) }
+                        .getOrDefault(JarvisActionType.NONE),
+                    actionNote = log.actionNote,
+                    voiceLocaleTag = log.voiceLocaleTag,
+                    attachmentBadge = log.attachmentBadge
+                )
+            }
+        } else {
+            listOf(defaultWelcomeMessage())
+        }
+    }
+
+    fun toggleProCodingMode() {
+        val next = !_proCodingModeEnabled.value
+        _proCodingModeEnabled.value = next
+        showBanner(
+            if (next) "Pro Coding Mode ON — Principal Engineer code blocks active."
+            else "Pro Coding Mode OFF — Standard NEXVORO assistant active."
         )
     }
 
-    // --- MICROSOFT OAUTH 2.0 DEVICE CODE FLOW ---
+    fun startNewChatSession() {
+        val newId = "session_${System.currentTimeMillis()}"
+        _activeChatSessionId.value = newId
+        _jarvisMessages.value = listOf(defaultWelcomeMessage())
+        showBanner("Started a new NEXVORO chat thread.")
+    }
 
-    fun startMicrosoftDeviceCodeLogin() {
-        msPollJob?.cancel()
+    fun openChatSession(sessionId: String) {
+        _activeChatSessionId.value = sessionId
         viewModelScope.launch {
-            _msAuthState.value = _msAuthState.value.copy(
-                isBusy = true,
-                errorMessage = null,
-                statusMessage = "Requesting official Microsoft device code..."
-            )
-            repository.ensureUserAccountInitialized()
-            microsoftAuthService.requestDeviceCode()
-                .onSuccess { resp ->
-                    _msAuthState.value = _msAuthState.value.copy(
-                        isBusy = false,
-                        deviceCode = resp,
-                        statusMessage = "Open ${resp.verificationUri} and enter code ${resp.userCode}. Waiting for Microsoft approval..."
-                    )
-                    beginPollingDeviceCode(resp)
-                }
-                .onFailure { err ->
-                    _msAuthState.value = _msAuthState.value.copy(
-                        isBusy = false,
-                        deviceCode = null,
-                        errorMessage = err.localizedMessage ?: "Failed to initiate Microsoft OAuth."
-                    )
-                }
+            loadMessagesForSessionInternal(sessionId)
         }
     }
 
-    private fun beginPollingDeviceCode(resp: MicrosoftDeviceCodeResponse) {
-        msPollJob?.cancel()
-        msPollJob = viewModelScope.launch {
-            var intervalMs = (resp.intervalSec.coerceAtLeast(5)) * 1000L
-            val deadline = System.currentTimeMillis() + (resp.expiresInSec * 1000L)
-            while (System.currentTimeMillis() < deadline) {
-                delay(intervalMs)
-                when (val result = microsoftAuthService.pollDeviceCodeAndVerifyMinecraft(resp.deviceCode)) {
-                    is DeviceCodePollResult.Pending -> Unit
-                    is DeviceCodePollResult.SlowDown -> intervalMs += 5000L
-                    is DeviceCodePollResult.Expired -> {
-                        _msAuthState.value = _msAuthState.value.copy(
-                            deviceCode = null,
-                            statusMessage = null,
-                            errorMessage = "Microsoft sign-in code expired. Please request a new code."
-                        )
-                        return@launch
-                    }
-                    is DeviceCodePollResult.Failed -> {
-                        _msAuthState.value = _msAuthState.value.copy(
-                            deviceCode = null,
-                            statusMessage = null,
-                            errorMessage = result.reason
-                        )
-                        return@launch
-                    }
-                    is DeviceCodePollResult.Authenticated -> {
-                        val updatedList = _msAuthState.value.accounts
-                            .filterNot { it.uuid == result.account.uuid } + result.account
-                        tokenVault.saveMinecraftAccounts(updatedList, result.account.uuid)
-                        _msAuthState.value = _msAuthState.value.copy(
-                            deviceCode = null,
-                            errorMessage = null,
-                            statusMessage = "Verified Minecraft: Java Edition ownership for ${result.account.username}!",
-                            accounts = updatedList,
-                            activeAccountUuid = result.account.uuid
-                        )
-                        repository.updateLinkedMinecraftMeta(
-                            currentUserId,
-                            result.account.username,
-                            result.account.uuid
-                        )
-                        showToast("Linked verified Java account: ${result.account.username}")
-                        return@launch
-                    }
-                }
+    fun deleteChatSession(sessionId: String) {
+        viewModelScope.launch {
+            dao.deleteChatLogsForSession(sessionId)
+            dao.deleteChatSession(sessionId)
+            if (_activeChatSessionId.value == sessionId) {
+                startNewChatSession()
             }
+            showBanner("Deleted chat history thread.")
         }
     }
 
-    fun cancelMicrosoftLogin() {
-        msPollJob?.cancel()
-        _msAuthState.value = _msAuthState.value.copy(deviceCode = null, statusMessage = null, isBusy = false)
+    fun clearBanner() {
+        _bannerMessage.value = null
     }
 
-    fun switchActiveMinecraftAccount(uuid: String) {
-        val current = _msAuthState.value.accounts
-        val target = current.firstOrNull { it.uuid == uuid } ?: return
-        tokenVault.saveMinecraftAccounts(current, uuid)
-        _msAuthState.value = _msAuthState.value.copy(activeAccountUuid = uuid)
-        viewModelScope.launch {
-            repository.updateLinkedMinecraftMeta(currentUserId, target.username, target.uuid)
-        }
-        showToast("Switched active Minecraft profile to ${target.username}")
+    fun showBanner(message: String) {
+        _bannerMessage.value = message
     }
 
-    fun refreshActiveMicrosoftAccount() {
-        val active = _msAuthState.value.activeAccount ?: run {
-            showToast("No linked Microsoft account to refresh.")
-            return
-        }
-        viewModelScope.launch {
-            _msAuthState.value = _msAuthState.value.copy(isBusy = true, errorMessage = null)
-            microsoftAuthService.refreshAccountTokens(active)
-                .onSuccess { refreshed ->
-                    val updated = _msAuthState.value.accounts.map {
-                        if (it.uuid == refreshed.uuid) refreshed else it
-                    }
-                    tokenVault.saveMinecraftAccounts(updated, refreshed.uuid)
-                    _msAuthState.value = _msAuthState.value.copy(
-                        isBusy = false,
-                        accounts = updated,
-                        statusMessage = "Refreshed Microsoft & Minecraft session for ${refreshed.username}"
-                    )
-                    showToast("Session tokens refreshed securely")
-                }
-                .onFailure { err ->
-                    _msAuthState.value = _msAuthState.value.copy(
-                        isBusy = false,
-                        errorMessage = err.localizedMessage ?: "Token refresh failed. Please sign in again."
-                    )
-                }
-        }
-    }
-
-    fun removeMicrosoftAccount(uuid: String) {
-        val remaining = _msAuthState.value.accounts.filterNot { it.uuid == uuid }
-        val nextActive = remaining.firstOrNull()?.uuid
-        tokenVault.saveMinecraftAccounts(remaining, nextActive)
-        _msAuthState.value = _msAuthState.value.copy(
-            accounts = remaining,
-            activeAccountUuid = nextActive,
-            statusMessage = "Removed Microsoft account from encrypted Keystore vault."
-        )
-        viewModelScope.launch {
-            val next = remaining.firstOrNull()
-            repository.updateLinkedMinecraftMeta(currentUserId, next?.username.orEmpty(), next?.uuid.orEmpty())
-        }
-    }
-
-    // --- LAUNCHER VERSIONS, PROFILES & PRE-FLIGHT DIAGNOSTICS ---
-
-    fun refreshMojangVersions(includeSnapshots: Boolean) {
-        viewModelScope.launch {
-            _mojangVersions.value = UiState.Loading
-            metadataService.fetchMojangVersions(includeSnapshots)
-                .onSuccess { list ->
-                    _mojangVersions.value = UiState.Success(list)
-                    list.firstOrNull()?.let { fetchVersionDetails(it) }
-                }
-                .onFailure { err ->
-                    _mojangVersions.value = UiState.Error(err.localizedMessage ?: "Could not reach piston-meta.mojang.com")
-                }
-        }
-    }
-
-    fun fetchVersionDetails(entry: MinecraftVersionEntry) {
-        viewModelScope.launch {
-            metadataService.fetchVersionDetail(entry.url).onSuccess { detail ->
-                _selectedVersionDetail.value = detail
-            }
-        }
-    }
-
-    fun fetchModLoaderVersions(loader: String, mcVersion: String) {
-        viewModelScope.launch {
-            metadataService.fetchLoaderVersions(loader, mcVersion)
-                .onSuccess { _loaderVersions.value = it }
-                .onFailure { _loaderVersions.value = emptyList() }
-        }
-    }
-
-    fun selectProfile(profileId: String) {
-        _selectedProfileId.value = profileId
-    }
-
-    fun saveLauncherProfile(profile: LauncherProfile) {
-        viewModelScope.launch {
-            repository.saveLauncherProfile(profile)
-                .onSuccess { id ->
-                    _selectedProfileId.value = id
-                    showToast("Saved launcher profile '${profile.name}'")
-                }
-                .onFailure { err ->
-                    showToast("Failed to save profile: ${err.localizedMessage}")
-                }
-        }
-    }
-
-    fun deleteLauncherProfile(profileId: String) {
-        viewModelScope.launch {
-            repository.deleteLauncherProfile(profileId)
-                .onSuccess { showToast("Deleted launcher profile") }
-                .onFailure { showToast("Delete failed: ${it.localizedMessage}") }
-        }
-    }
-
-    fun runLaunchPreFlight(profile: LauncherProfile) {
-        val ts = SimpleDateFormat("HH:mm:ss", Locale.US).format(Date())
-        val realTelemetry = deviceInspector.readRealTelemetry()
-        _telemetry.value = realTelemetry
-        val activeMc = _msAuthState.value.activeAccount
-        val versionDetail = _selectedVersionDetail.value
-
-        val logs = mutableListOf<String>()
-        logs += "[$ts] [NEXVORO/PREFLIGHT] Initializing launch diagnostics for '${profile.name}'"
-        logs += "[$ts] [PROFILE] MC ${profile.minecraftVersion} | Loader: ${profile.modLoader} ${profile.loaderVersion.ifBlank { "(default)" }} | Renderer: ${profile.renderer}"
-        logs += "[$ts] [HARDWARE] Device ABI: ${realTelemetry.abiArchitecture} | Cores: ${realTelemetry.cpuCores} | Free RAM: ${realTelemetry.availableRamMb}MB / ${realTelemetry.totalRamMb}MB"
-
-        if (profile.ramMb > realTelemetry.safeMaxLauncherRamMb) {
-            logs += "[$ts] [WARN] Allocated RAM (${profile.ramMb}MB) exceeds recommended Android safety cap (${realTelemetry.safeMaxLauncherRamMb}MB). Lower RAM to prevent LMK crashes."
-        } else {
-            logs += "[$ts] [OK] Memory budget verified: -Xms512M -Xmx${profile.ramMb}M within Android safe limit."
-        }
-
-        if (activeMc == null || !activeMc.ownsMinecraftJava) {
-            logs += "[$ts] [BLOCKED] Official Microsoft authentication + Minecraft: Java Edition ownership is required before launching online sessions. Never bypassed."
-        } else {
-            val expired = System.currentTimeMillis() >= activeMc.mcTokenExpiresAtEpochMs
-            logs += if (expired) {
-                "[$ts] [WARN] Minecraft token expired for ${activeMc.username}. Tap 'Refresh Session' in Hub -> Microsoft Account."
+    // --- Navigation ---
+    fun navigateTo(screen: AppScreen, replaceTop: Boolean = false) {
+        _backStack.update { stack ->
+            if (replaceTop && stack.isNotEmpty()) {
+                stack.dropLast(1) + screen
+            } else if (stack.lastOrNull() == screen) {
+                stack
             } else {
-                "[$ts] [OK] Verified Java Ownership: ${activeMc.username} (UUID: ${activeMc.uuid.take(8)}...)"
+                (stack + screen).takeLast(12)
             }
         }
+    }
 
-        if (versionDetail != null) {
-            logs += "[$ts] [MANIFEST] Official Mojang client JAR SHA-1: ${versionDetail.clientJarSha1.take(12)}... (${versionDetail.clientJarSizeBytes / (1024 * 1024)} MB) | Required Java ${versionDetail.requiredJavaMajor}"
-            if (profile.javaVersion < versionDetail.requiredJavaMajor) {
-                logs += "[$ts] [WARN] Profile Java ${profile.javaVersion} is older than Mojang required Java ${versionDetail.requiredJavaMajor}."
-            }
+    fun navigateToRootTab(tab: AppScreen) {
+        _backStack.value = listOf(tab)
+    }
+
+    fun navigateBack(): Boolean {
+        val current = _backStack.value
+        return if (current.size > 1) {
+            _backStack.value = current.dropLast(1)
+            true
+        } else if (current.lastOrNull() != AppScreen.HOME && current.lastOrNull() != AppScreen.SPLASH && current.lastOrNull() != AppScreen.ONBOARDING) {
+            _backStack.value = listOf(AppScreen.HOME)
+            true
         } else {
-            logs += "[$ts] [INFO] Version manifest queued from piston-meta.mojang.com for ${profile.minecraftVersion}."
+            false
         }
-
-        logs += "[$ts] [CONTROLS] Loaded touch control layout '${profile.touchControlLayout}' | Scale ${profile.resolutionScale}%"
-        logs += "[$ts] [JVM FLAGS] -Xmx${profile.ramMb}M ${profile.jvmArgs}"
-        logs += "[$ts] [PLAY POLICY NOTICE] Google Play System Integrity policy prohibits apps distributed on Play Store from downloading & executing external JRE/LWJGL .so/.jar binaries at runtime (Dynamic Code Loading). This Play-compliant build validates official Mojang manifests, Microsoft ownership, mods, controls, and launch arguments. Full native JVM execution requires an external AArch64 OpenJDK + LWJGL sideloaded runtime build."
-
-        _launchLogs.value = logs
-        showToast("Launch pre-flight report generated (${logs.size} lines)")
     }
 
-    fun buildLaunchLogText(): String = _launchLogs.value.joinToString("\n")
-
-    fun refreshInstalledEngineFiles() {
-        _installedVersions.value = gameEngineManager.listInstalledGameVersions()
-        _installedMods.value = gameEngineManager.listInstalledFiles("mods")
-        _installedResourcePacks.value = gameEngineManager.listInstalledFiles("resourcepacks")
-        _installedShaderPacks.value = gameEngineManager.listInstalledFiles("shaderpacks")
-        _installedServerJars.value = gameEngineManager.listInstalledFiles("servers")
-        _nativeEngines.value = gameEngineManager.detectNativeJavaEngines()
+    fun finishSplash() {
+        val hasVerifiedLogin = _signedInGoogleAccount.value != null || userSettings.value.signedInEmail.isNotBlank()
+        val next = if (userSettings.value.onboardingCompleted && hasVerifiedLogin) AppScreen.HOME else AppScreen.ONBOARDING
+        _backStack.value = listOf(next)
     }
 
-    fun installMojangClientFiles(versionEntry: MinecraftVersionEntry) {
+    fun completeOnboarding() {
         viewModelScope.launch {
-            gameEngineManager.installMojangClientVersion(versionEntry)
-                .onSuccess { installed ->
-                    refreshInstalledEngineFiles()
-                    showToast("Downloaded & SHA-1 verified Minecraft ${installed.versionId} (${installed.jarSizeBytes / (1024 * 1024)} MB)")
-                }
-                .onFailure { err ->
-                    showToast("Game download failed: ${err.localizedMessage ?: "Network error"}")
-                }
+            prefsRepo.setOnboardingCompleted(true)
+            _backStack.value = listOf(AppScreen.HOME)
         }
     }
 
-    fun getNativeEngineLaunchIntent(packageName: String) = gameEngineManager.getLaunchIntentForEngine(packageName)
+    // --- Device Diagnostics & Import ---
+    fun refreshDeviceHealth() {
+        _deviceHealth.value = deviceInspector.inspectDevice()
+        _cacheSizeBytes.value = deviceInspector.getCacheSizeBytes()
+    }
 
-    fun installModrinthFile(project: ModrinthProject, mcVersion: String?, modLoader: String?) {
+    fun inspectPickedVideo(uri: Uri) {
         viewModelScope.launch {
-            gameEngineManager.installModrinthProject(project, mcVersion, modLoader)
-                .onSuccess { installed ->
-                    refreshInstalledEngineFiles()
-                    showToast("Installed ${installed.name} (${installed.sizeBytes / 1024} KB)")
-                }
-                .onFailure { err ->
-                    showToast("Modrinth install failed: ${err.localizedMessage ?: "Unavailable"}")
-                }
+            _importError.value = null
+            // Attempt persistable URI permission when granted via SAF OpenDocument
+            runCatching {
+                appContext.contentResolver.takePersistableUriPermission(
+                    uri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION
+                )
+            }
+            val res = deviceInspector.inspectVideo(uri)
+            res.onSuccess { info ->
+                _inspectedImport.value = info
+            }.onFailure { err ->
+                _importError.value = err.localizedMessage ?: "Failed to inspect selected video."
+            }
         }
     }
 
-    fun deleteInstalledEngineFile(path: String) {
-        if (gameEngineManager.deleteInstalledFile(path)) {
-            refreshInstalledEngineFiles()
-            showToast("Deleted file from device storage")
-        }
-    }
-
-    fun downloadServerJarFiles(cfg: LocalServerConfig) {
+    fun createProjectFromImport(
+        title: String,
+        gameCategory: GameCategory,
+        autoRunJarvisEdit: Boolean = false
+    ) {
+        val info = _inspectedImport.value ?: return
         viewModelScope.launch {
-            val props = generateServerPropertiesText(cfg)
-            gameEngineManager.downloadServerSoftwareJar(cfg.software, cfg.minecraftVersion, props, cfg.eulaAccepted)
-                .onSuccess { installed ->
-                    refreshInstalledEngineFiles()
-                    showToast("Downloaded ${installed.name} + server.properties + eula.txt")
-                }
-                .onFailure { err ->
-                    showToast("Server JAR download failed: ${err.localizedMessage ?: "Network error"}")
-                }
+            val cleanTitle = title.trim().ifBlank { info.displayName.substringBeforeLast('.') }
+            val projectId = dao.insertProject(
+                VideoProjectEntity(
+                    title = cleanTitle,
+                    gameCategory = gameCategory.name,
+                    primaryVideoUri = info.uri,
+                    totalDurationMs = info.durationMs,
+                    width = info.width,
+                    height = info.height
+                )
+            )
+            dao.insertClip(
+                TimelineClipEntity(
+                    projectId = projectId,
+                    orderIndex = 0,
+                    sourceUri = info.uri,
+                    label = "Clip 1 • ${info.displayName.take(18)}",
+                    originalDurationMs = info.durationMs,
+                    trimStartMs = 0L,
+                    trimEndMs = info.durationMs.coerceAtLeast(1000L)
+                )
+            )
+            _activeProjectId.value = projectId
+            _inspectedImport.value = null
+            _analysisState.value = AnalysisUiState.Idle
+            navigateTo(AppScreen.EDITING_STUDIO)
+            if (autoRunJarvisEdit) {
+                showBanner("Project created — launching NEXVORO Auto-Edit now!")
+                kotlinx.coroutines.delay(180L)
+                runJarvisAutoEdit("High-Retention Cyberpunk + Funny Memes + Dynamic Zoom")
+            } else {
+                showBanner("Project \"$cleanTitle\" ready in AI Editing Studio.")
+            }
         }
     }
 
-    fun requestHubSection(section: String) {
-        _hubSectionRequest.value = section
+    fun openProject(projectId: Long, destination: AppScreen = AppScreen.EDITING_STUDIO) {
+        _activeProjectId.value = projectId
+        _analysisState.value = AnalysisUiState.Idle
+        navigateTo(destination)
     }
 
-    fun consumeHubSectionRequest() {
-        _hubSectionRequest.value = null
-    }
-
-    fun refreshApkSummary() {
-        _apkSummary.value = apkExporter.readApkPackageSummary()
-    }
-
-    fun exportInstalledApkToUri(destUri: Uri) {
+    fun deleteProject(projectId: Long) {
         viewModelScope.launch {
-            _isExportingApk.value = true
-            apkExporter.exportApkToUri(destUri)
-                .onSuccess { bytes ->
-                    val mb = String.format("%.1f", bytes / (1024.0 * 1024.0))
-                    showToast("Saved ${_apkSummary.value.suggestedFileName} ($mb MB). Open ZArchiver -> Download -> Install!")
-                }
-                .onFailure { err ->
-                    showToast("APK export failed: ${err.localizedMessage ?: "Permission denied"}")
-                }
-            _isExportingApk.value = false
+            dao.deleteClipsForProject(projectId)
+            dao.deleteMomentsForProject(projectId)
+            dao.deleteProject(projectId)
+            if (_activeProjectId.value == projectId) {
+                _activeProjectId.value = null
+            }
+            showBanner("Project deleted.")
         }
     }
 
-    fun prepareApkShareIntent(onReady: (Intent) -> Unit) {
+    fun duplicateProject(project: VideoProjectEntity) {
         viewModelScope.launch {
-            _isExportingApk.value = true
-            apkExporter.prepareShareableApkUri()
-                .onSuccess { uri ->
-                    val sendIntent = Intent(Intent.ACTION_SEND).apply {
-                        type = "application/vnd.android.package-archive"
-                        putExtra(Intent.EXTRA_STREAM, uri)
-                        putExtra(Intent.EXTRA_SUBJECT, _apkSummary.value.suggestedFileName)
-                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                    }
-                    onReady(Intent.createChooser(sendIntent, "Share ${_apkSummary.value.suggestedFileName}"))
-                }
-                .onFailure { err ->
-                    showToast("Could not prepare APK share: ${err.localizedMessage ?: "Unavailable"}")
-                }
-            _isExportingApk.value = false
+            val clips = dao.getClipsForProject(project.id)
+            val newId = dao.insertProject(
+                project.copy(
+                    id = 0,
+                    title = "${project.title} (Copy)",
+                    createdAtMs = System.currentTimeMillis(),
+                    updatedAtMs = System.currentTimeMillis()
+                )
+            )
+            if (clips.isNotEmpty()) {
+                dao.insertClips(clips.map { it.copy(id = 0, projectId = newId) })
+            }
+            showBanner("Duplicated project.")
         }
     }
 
-    // --- MULTIPLAYER SERVERS & REAL TCP SLP PING ---
-
-    fun pingServer(host: String, port: Int) {
-        val key = "${host.trim().lowercase()}:$port"
+    // --- Real Video Editing Operations (Trim, Cut, Join, Reorder, Effects, Audio) ---
+    fun appendClipToActiveProject(uri: Uri) {
+        val projectId = _activeProjectId.value ?: return
         viewModelScope.launch {
-            _serverPingMap.value = _serverPingMap.value + (key to ServerPingStatus(
-                checked = false,
-                online = false,
-                verificationSource = "Pinging..."
-            ))
-            val status = serverPinger.pingJavaServer(host, port)
-            _serverPingMap.value = _serverPingMap.value + (key to status)
-        }
-    }
-
-    fun saveMultiplayerServer(server: SavedServer) {
-        viewModelScope.launch {
-            repository.saveServer(server)
-                .onSuccess {
-                    showToast("Saved server '${server.name}'")
-                    pingServer(server.address, server.port.toInt())
-                }
-                .onFailure { showToast("Could not save server: ${it.localizedMessage}") }
-        }
-    }
-
-    fun deleteMultiplayerServer(serverId: String) {
-        viewModelScope.launch {
-            repository.deleteServer(serverId)
-                .onSuccess { showToast("Server removed") }
-                .onFailure { showToast("Delete failed: ${it.localizedMessage}") }
-        }
-    }
-
-    // --- MODS, RESOURCE PACKS, SHADERS & BACKUP ---
-
-    fun searchModrinthCatalog(query: String, projectType: String, mcVersion: String?, modLoader: String?) {
-        viewModelScope.launch {
-            _modrinthResults.value = UiState.Loading
-            metadataService.searchModrinth(query, projectType, mcVersion, modLoader)
-                .onSuccess { _modrinthResults.value = UiState.Success(it) }
-                .onFailure { _modrinthResults.value = UiState.Error(it.localizedMessage ?: "Modrinth search failed") }
-        }
-    }
-
-    fun importLocalPack(uri: Uri, packType: String) {
-        val activeProf = (profiles.value as? UiState.Success)?.data?.let { list ->
-            list.firstOrNull { it.id == _selectedProfileId.value } ?: list.firstOrNull()
-        }
-        viewModelScope.launch {
-            deviceInspector.inspectImportedArchive(uri, packType, activeProf)
-                .onSuccess { entry ->
-                    _importedPacks.value = listOf(entry) + _importedPacks.value
-                    showToast(
-                        if (entry.compatibilityWarning != null) "Imported '${entry.displayName}' with compatibility warning"
-                        else "Imported '${entry.displayName}' (${entry.detectedLoader})"
+            runCatching {
+                appContext.contentResolver.takePersistableUriPermission(
+                    uri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION
+                )
+            }
+            deviceInspector.inspectVideo(uri).onSuccess { info ->
+                val existing = dao.getClipsForProject(projectId)
+                dao.insertClip(
+                    TimelineClipEntity(
+                        projectId = projectId,
+                        orderIndex = existing.size,
+                        sourceUri = info.uri,
+                        label = "Clip ${existing.size + 1} • ${info.displayName.take(16)}",
+                        originalDurationMs = info.durationMs,
+                        trimStartMs = 0L,
+                        trimEndMs = info.durationMs.coerceAtLeast(1000L)
                     )
+                )
+                recomputeProjectDuration(projectId)
+                showBanner("Joined new clip onto timeline.")
+            }.onFailure {
+                showBanner("Could not read clip: ${it.localizedMessage}")
+            }
+        }
+    }
+
+    fun updateClipTrim(clip: TimelineClipEntity, newStartMs: Long, newEndMs: Long) {
+        viewModelScope.launch {
+            val safeStart = newStartMs.coerceIn(0L, (clip.originalDurationMs - 500L).coerceAtLeast(0L))
+            val safeEnd = newEndMs.coerceIn((safeStart + 500L).coerceAtMost(clip.originalDurationMs), clip.originalDurationMs)
+            dao.updateClip(clip.copy(trimStartMs = safeStart, trimEndMs = safeEnd))
+            recomputeProjectDuration(clip.projectId)
+        }
+    }
+
+    fun splitClipAtMidpoint(clip: TimelineClipEntity) {
+        viewModelScope.launch {
+            val span = clip.trimEndMs - clip.trimStartMs
+            if (span < 1500L) {
+                showBanner("Clip is too short to split.")
+                return@launch
+            }
+            val mid = clip.trimStartMs + (span / 2L)
+            val all = dao.getClipsForProject(clip.projectId).toMutableList()
+            val idx = all.indexOfFirst { it.id == clip.id }
+            if (idx < 0) return@launch
+
+            val firstHalf = clip.copy(trimEndMs = mid, label = "${clip.label.take(14)} A")
+            val secondHalf = clip.copy(id = 0, trimStartMs = mid, label = "${clip.label.take(14)} B")
+
+            dao.updateClip(firstHalf)
+            val insertedId = dao.insertClip(secondHalf)
+            val reordered = mutableListOf<TimelineClipEntity>()
+            all.forEachIndexed { i, item ->
+                if (i == idx) {
+                    reordered.add(firstHalf)
+                    reordered.add(secondHalf.copy(id = insertedId))
+                } else {
+                    reordered.add(item)
                 }
-                .onFailure { showToast("Failed to inspect archive: ${it.localizedMessage}") }
+            }
+            reordered.forEachIndexed { order, item ->
+                dao.updateClip(item.copy(orderIndex = order))
+            }
+            recomputeProjectDuration(clip.projectId)
+            showBanner("Split clip cleanly into two segments.")
         }
     }
 
-    fun removeImportedPack(id: String) {
-        _importedPacks.value = _importedPacks.value.filterNot { it.id == id }
-    }
-
-    fun createBackupJson(): String {
-        val pList = (profiles.value as? UiState.Success)?.data.orEmpty()
-        val sList = (savedServers.value as? UiState.Success)?.data.orEmpty()
-        return deviceInspector.exportBackupJson(pList, sList)
-    }
-
-    fun restoreFromBackupJson(json: String) {
+    fun toggleClipBoringExcluded(clip: TimelineClipEntity) {
         viewModelScope.launch {
-            deviceInspector.parseBackupJson(json)
-                .onSuccess { (restoredProfiles, restoredServers) ->
-                    var count = 0
-                    restoredProfiles.forEach { if (repository.saveLauncherProfile(it).isSuccess) count++ }
-                    restoredServers.forEach { if (repository.saveServer(it).isSuccess) count++ }
-                    showToast("Restored $count items from Nexvoro backup")
+            dao.updateClip(clip.copy(isBoringExcluded = !clip.isBoringExcluded))
+            recomputeProjectDuration(clip.projectId)
+        }
+    }
+
+    fun moveClipOrder(clip: TimelineClipEntity, delta: Int) {
+        viewModelScope.launch {
+            val all = dao.getClipsForProject(clip.projectId).toMutableList()
+            val index = all.indexOfFirst { it.id == clip.id }
+            val target = (index + delta).coerceIn(0, all.lastIndex)
+            if (index < 0 || index == target) return@launch
+            val moved = all.removeAt(index)
+            all.add(target, moved)
+            all.forEachIndexed { idx, item ->
+                dao.updateClip(item.copy(orderIndex = idx))
+            }
+        }
+    }
+
+    fun deleteClip(clip: TimelineClipEntity) {
+        viewModelScope.launch {
+            dao.deleteClip(clip.id)
+            recomputeProjectDuration(clip.projectId)
+        }
+    }
+
+    fun updateActiveProject(transform: (VideoProjectEntity) -> VideoProjectEntity) {
+        val current = activeProject.value ?: return
+        viewModelScope.launch {
+            dao.updateProject(transform(current).copy(updatedAtMs = System.currentTimeMillis()))
+        }
+    }
+
+    fun attachBackgroundAudio(uri: Uri, label: String) {
+        runCatching {
+            appContext.contentResolver.takePersistableUriPermission(
+                uri,
+                Intent.FLAG_GRANT_READ_URI_PERMISSION
+            )
+        }
+        updateActiveProject { it.copy(bgMusicUri = uri.toString(), bgMusicLabel = label) }
+        showBanner("Attached background track: $label")
+    }
+
+    fun removeBackgroundAudio() {
+        updateActiveProject { it.copy(bgMusicUri = "", bgMusicLabel = "") }
+    }
+
+    private suspend fun recomputeProjectDuration(projectId: Long) {
+        val clips = dao.getClipsForProject(projectId)
+        val total = clips.filter { !it.isBoringExcluded }.sumOf { (it.trimEndMs - it.trimStartMs).coerceAtLeast(0L) }
+        dao.getProjectById(projectId)?.let { proj ->
+            dao.updateProject(proj.copy(totalDurationMs = total, updatedAtMs = System.currentTimeMillis()))
+        }
+    }
+
+    // --- Real On-Device Frame/Audio Sampling + Gemini Multimodal Video Analysis ---
+    fun runSmartVideoAnalysis() {
+        val project = activeProject.value
+        if (project == null || project.primaryVideoUri.isBlank()) {
+            _analysisState.value = AnalysisUiState.Error("Import or open a gameplay project before running analysis.")
+            return
+        }
+        val settings = userSettings.value
+        if (!isFounderAdmin && settings.aiAnalysesUsedToday >= UserSettings.FREE_DAILY_AI_LIMIT) {
+            _analysisState.value = AnalysisUiState.Error(
+                "Free daily AI analysis limit (${UserSettings.FREE_DAILY_AI_LIMIT}/${UserSettings.FREE_DAILY_AI_LIMIT}) reached. Resets tomorrow."
+            )
+            return
+        }
+
+        viewModelScope.launch {
+            _analysisState.value = AnalysisUiState.Running(0.05f, "Inspecting video & audio tracks...")
+            try {
+                val sampleRes = frameAnalyzer.sampleVideoAndAudio(
+                    uri = Uri.parse(project.primaryVideoUri),
+                    sampleCount = settings.autoFrameSampleCount
+                ) { progress, stage ->
+                    _analysisState.value = AnalysisUiState.Running(progress * 0.65f, stage)
                 }
-                .onFailure { showToast("Restore failed: ${it.localizedMessage}") }
-        }
-    }
 
-    // --- LOCAL / REMOTE SERVER MANAGER & REAL RCON CONSOLE ---
-
-    fun refreshDeviceTelemetry() {
-        _telemetry.value = deviceInspector.readRealTelemetry()
-    }
-
-    fun fetchServerSoftwareBuilds(software: String) {
-        viewModelScope.launch {
-            metadataService.fetchServerSoftwareBuilds(software)
-                .onSuccess { _serverBuilds.value = it }
-                .onFailure { showToast("Could not query $software API: ${it.localizedMessage}") }
-        }
-    }
-
-    fun saveLocalServerConfig(cfg: LocalServerConfig) {
-        viewModelScope.launch {
-            repository.saveLocalServerConfig(cfg)
-                .onSuccess { showToast("Saved server configuration '${cfg.name}'") }
-                .onFailure { showToast("Save failed: ${it.localizedMessage}") }
-        }
-    }
-
-    fun deleteLocalServerConfig(id: String) {
-        viewModelScope.launch {
-            repository.deleteLocalServerConfig(id)
-                .onSuccess { showToast("Deleted server config") }
-                .onFailure { showToast("Delete failed: ${it.localizedMessage}") }
-        }
-    }
-
-    fun sendRconCommand(host: String, port: Int, password: String, command: String) {
-        val ts = SimpleDateFormat("HH:mm:ss", Locale.US).format(Date())
-        viewModelScope.launch {
-            _rconBusy.value = true
-            _rconConsoleLines.value = (_rconConsoleLines.value + "[$ts] > /$command").takeLast(80)
-            serverPinger.executeRconCommand(host, port, password, command)
-                .onSuccess { output ->
-                    _rconConsoleLines.value = (_rconConsoleLines.value + "[$ts] [SERVER] $output").takeLast(80)
+                val payload = sampleRes.getOrElse { err ->
+                    _analysisState.value = AnalysisUiState.Error(
+                        err.localizedMessage ?: "Failed to sample video frames on device."
+                    )
+                    return@launch
                 }
-                .onFailure { err ->
-                    _rconConsoleLines.value = (_rconConsoleLines.value + "[$ts] [RCON ERROR] ${err.localizedMessage ?: "Connection failed"}").takeLast(80)
+
+                _analysisState.value = AnalysisUiState.Running(
+                    0.75f,
+                    "Sending ${payload.sampledFrameCount} sampled keyframes to Gemini AI..."
+                )
+
+                val gameName = runCatching { GameCategory.valueOf(project.gameCategory).displayName }
+                    .getOrDefault("Gaming")
+
+                val (scopeNote, moments) = aiService.analyzeSampledGameplay(
+                    projectId = project.id,
+                    gameName = gameName,
+                    videoTitle = project.title,
+                    payload = payload
+                )
+
+                // Recycle bitmaps immediately after inference to keep RAM clean
+                payload.frames.forEach { runCatching { it.bitmap.recycle() } }
+
+                dao.deleteMomentsForProject(project.id)
+                if (moments.isNotEmpty()) {
+                    dao.insertMoments(moments)
                 }
-            _rconBusy.value = false
+                prefsRepo.recordAiUsage()
+                _analysisState.value = AnalysisUiState.Completed(
+                    scopeNote = scopeNote,
+                    framesSampled = payload.sampledFrameCount
+                )
+            } catch (e: TimeoutCancellationException) {
+                Log.e(TAG, "AI analysis timed out", e)
+                _analysisState.value = AnalysisUiState.Error("Gemini AI analysis timed out. Check internet and try again.")
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e(TAG, "AI analysis failed", e)
+                _analysisState.value = AnalysisUiState.Error(
+                    e.localizedMessage ?: "AI video analysis failed. Verify internet connection."
+                )
+            }
         }
     }
 
-    fun generateServerPropertiesText(cfg: LocalServerConfig): String = buildString {
-        appendLine("# Generated by Nexvoro Launcher — ${cfg.software} ${cfg.minecraftVersion}")
-        appendLine("motd=${cfg.motd}")
-        appendLine("server-port=${cfg.port}")
-        appendLine("max-players=${cfg.maxPlayers}")
-        appendLine("gamemode=${cfg.gamemode}")
-        appendLine("difficulty=${cfg.difficulty}")
-        appendLine("online-mode=${cfg.onlineMode}")
-        appendLine("enable-rcon=true")
-        appendLine("rcon.port=${cfg.rconPort}")
-        appendLine("rcon.password=CHANGE_THIS_STRONG_PASSWORD")
-        appendLine("view-distance=8")
-        appendLine("simulation-distance=6")
-        appendLine("pvp=true")
+    fun toggleMomentApproved(moment: DetectedMomentEntity) {
+        viewModelScope.launch {
+            dao.updateMoment(moment.copy(isApproved = !moment.isApproved))
+        }
     }
 
-    fun generateAikarStartupCommand(cfg: LocalServerConfig): String {
-        val jarName = "${cfg.software.lowercase()}-${cfg.minecraftVersion}.jar"
-        return "java -Xms${cfg.ramMb}M -Xmx${cfg.ramMb}M -XX:+UseG1GC -XX:+ParallelRefProcEnabled -XX:MaxGCPauseMillis=200 -XX:+UnlockExperimentalVMOptions -XX:+DisableExplicitGC -XX:G1NewSizePercent=30 -XX:G1MaxNewSizePercent=40 -jar $jarName --nogui"
+    fun adjustMomentTimestamps(moment: DetectedMomentEntity, startMs: Long, endMs: Long) {
+        viewModelScope.launch {
+            val safeStart = startMs.coerceAtLeast(0L)
+            val safeEnd = endMs.coerceAtLeast(safeStart + 2000L)
+            dao.updateMoment(moment.copy(timestampMs = safeStart, endTimestampMs = safeEnd))
+        }
     }
 
-    // --- 24-HOUR NEXVORO ACCESS TOKENS ---
+    fun deleteMoment(momentId: Long) {
+        viewModelScope.launch { dao.deleteMoment(momentId) }
+    }
 
-    fun issueDailyAccessToken(label: String) {
-        val settings = (globalSettings.value as? UiState.Success)?.data
-        if (settings != null && !settings.allowNewTokens) {
-            showToast("Token issuance is currently paused by Super Admin.")
+    fun applyApprovedMomentsToTimeline() {
+        val project = activeProject.value ?: return
+        val approved = activeMoments.value.filter { it.isApproved && it.category != "BORING" }
+        if (approved.isEmpty()) {
+            showBanner("Approve at least one non-boring moment first.")
             return
         }
         viewModelScope.launch {
-            repository.issueDailyAccessToken(label)
-                .onSuccess { (rawToken, record) ->
-                    tokenVault.saveSecret(SecureTokenVault.KEY_DAILY_ACCESS_TOKEN, rawToken)
-                    showToast("Issued 24h token ${record.tokenPrefix} (stored encrypted in Android Keystore)")
-                }
-                .onFailure { err ->
-                    showToast("Could not issue token: ${err.localizedMessage}")
-                }
-        }
-    }
-
-    fun revokeAccessToken(tokenId: String, isAdminAction: Boolean = false) {
-        viewModelScope.launch {
-            repository.revokeAccessToken(tokenId)
-                .onSuccess {
-                    if (isAdminAction) {
-                        repository.writeAuditLog("REVOKE_ACCESS_TOKEN", tokenId, "Super Admin revoked token $tokenId")
-                    }
-                    showToast("Access token revoked server-side")
-                }
-                .onFailure { showToast("Revoke failed: ${it.localizedMessage}") }
-        }
-    }
-
-    fun getLocalEncryptedTokenPreview(): String? {
-        val raw = tokenVault.readSecret(SecureTokenVault.KEY_DAILY_ACCESS_TOKEN) ?: return null
-        return if (raw.length > 14) "${raw.take(10)}••••${raw.takeLast(4)}" else "••••"
-    }
-
-    fun isDiscordClientIdConfigured(): Boolean {
-        val cid = BuildConfig.DISCORD_CLIENT_ID.trim()
-        return cid.isNotBlank() && cid != "CONFIGURE_IN_AISTUDIO_SECRETS"
-    }
-
-    fun buildDiscordOAuthUrl(): String? {
-        if (!isDiscordClientIdConfigured()) return null
-        val cid = BuildConfig.DISCORD_CLIENT_ID.trim()
-        return "https://discord.com/api/oauth2/authorize?client_id=$cid&response_type=code&scope=identify%20guilds"
-    }
-
-    // --- SUPER ADMIN ACTIONS ---
-
-    fun adminToggleUserSuspension(account: UserAccount) {
-        val nextStatus = if (account.accountStatus == "ACTIVE") "SUSPENDED" else "ACTIVE"
-        viewModelScope.launch {
-            repository.adminUpdateUserStatus(account.userId, nextStatus, account.role)
-                .onSuccess { showToast("Account ${account.displayName} set to $nextStatus") }
-                .onFailure { showToast("Admin update failed: ${it.localizedMessage}") }
-        }
-    }
-
-    fun adminPublishAnnouncement(title: String, message: String, priority: String) {
-        viewModelScope.launch {
-            repository.adminPublishAnnouncement(title, message, priority, active = true)
-                .onSuccess { showToast("Announcement published live") }
-                .onFailure { showToast("Publish failed: ${it.localizedMessage}") }
-        }
-    }
-
-    fun adminToggleAnnouncement(announcement: Announcement) {
-        viewModelScope.launch {
-            repository.adminToggleAnnouncement(announcement.id, !announcement.active)
-                .onSuccess { showToast("Updated announcement visibility") }
-                .onFailure { showToast("Update failed: ${it.localizedMessage}") }
-        }
-    }
-
-    fun adminDeleteAnnouncement(announcementId: String) {
-        viewModelScope.launch {
-            repository.adminDeleteAnnouncement(announcementId)
-                .onSuccess { showToast("Announcement deleted") }
-                .onFailure { showToast("Delete failed: ${it.localizedMessage}") }
-        }
-    }
-
-    fun adminUpdateGlobalSettings(settings: AppSettings) {
-        viewModelScope.launch {
-            repository.adminSaveGlobalSettings(settings)
-                .onSuccess { showToast("Global app settings updated & logged") }
-                .onFailure { showToast("Settings update failed: ${it.localizedMessage}") }
-        }
-    }
-
-    fun showToast(message: String) {
-        _toastMessage.value = message
-    }
-
-    fun clearToast() {
-        _toastMessage.value = null
-    }
-
-    private fun <T> Flow<T>.toUiStateFlow(tag: String): StateFlow<UiState<T>> =
-        this.map<T, UiState<T>> { UiState.Success(it) }
-            .catch { error ->
-                val firestoreError = generateSequence(error) { it.cause }
-                    .filterIsInstance<FirebaseFirestoreException>()
-                    .firstOrNull()
-                if (firestoreError == null && error is CancellationException) throw error
-                val rootError = firestoreError ?: error
-                Log.w("NexvoroVM", "Error observing $tag", rootError)
-                emit(UiState.Error(rootError.localizedMessage ?: "Failed to load $tag"))
+            dao.deleteClipsForProject(project.id)
+            val newClips = approved.mapIndexed { idx, moment ->
+                TimelineClipEntity(
+                    projectId = project.id,
+                    orderIndex = idx,
+                    sourceUri = project.primaryVideoUri,
+                    label = "${moment.category} • ${moment.title.take(16)}",
+                    originalDurationMs = project.totalDurationMs.coerceAtLeast(moment.endTimestampMs),
+                    trimStartMs = moment.timestampMs,
+                    trimEndMs = moment.endTimestampMs
+                )
             }
-            .stateIn(
-                scope = viewModelScope,
-                started = SharingStarted.WhileSubscribed(5000L),
-                initialValue = UiState.Loading
-            )
+            dao.insertClips(newClips)
+            recomputeProjectDuration(project.id)
+            showBanner("Built ${newClips.size}-clip highlight timeline (boring parts excluded).")
+            navigateTo(AppScreen.EDITING_STUDIO)
+        }
+    }
 
-    override fun onCleared() {
-        super.onCleared()
-        msPollJob?.cancel()
+    // --- Real Media3 Transformer MP4 Export & 9:16 Shorts Export ---
+    fun exportActiveProject(
+        qualityHeight: Int = 720,
+        overrideAspectRatio: AspectRatioMode? = null,
+        customOverlayText: String? = null,
+        isShortsExport: Boolean = false
+    ) {
+        val project = activeProject.value
+        val clips = activeClips.value
+        if (project == null || clips.isEmpty()) {
+            _exportState.value = ExportUiState.Error("Open a project with at least one video clip to export.")
+            return
+        }
+        if (!isFounderAdmin && isShortsExport && userSettings.value.shortsExportedToday >= UserSettings.FREE_DAILY_SHORTS_LIMIT) {
+            _exportState.value = ExportUiState.Error(
+                "Free daily Shorts limit (${UserSettings.FREE_DAILY_SHORTS_LIMIT}/${UserSettings.FREE_DAILY_SHORTS_LIMIT}) reached."
+            )
+            return
+        }
+
+        viewModelScope.launch {
+            _exportState.value = ExportUiState.Exporting(1, "Initializing Media3 Transformer...")
+            val result = videoExporter.exportProjectToMp4(
+                project = project,
+                clips = clips,
+                overrideAspectRatio = overrideAspectRatio,
+                qualityHeight = qualityHeight,
+                customOverlayText = customOverlayText
+            ) { pct, stage ->
+                _exportState.value = ExportUiState.Exporting(pct, stage)
+            }
+
+            result.onSuccess { outcome ->
+                dao.insertExport(
+                    ExportRecordEntity(
+                        projectId = project.id,
+                        projectTitle = project.title,
+                        outputPath = outcome.outputPath,
+                        formatLabel = outcome.formatLabel,
+                        fileSizeBytes = outcome.fileSizeBytes,
+                        durationMs = outcome.durationMs
+                    )
+                )
+                dao.updateProject(project.copy(lastExportPath = outcome.outputPath, updatedAtMs = System.currentTimeMillis()))
+                if (isShortsExport) prefsRepo.recordShortsExport()
+                refreshDeviceHealth()
+                _exportState.value = ExportUiState.Success(
+                    outputPath = outcome.outputPath,
+                    formatLabel = outcome.formatLabel,
+                    savedToGallery = outcome.savedToGallery
+                )
+            }.onFailure { err ->
+                Log.e(TAG, "Media3 export error", err)
+                _exportState.value = ExportUiState.Error(
+                    err.localizedMessage ?: "Export failed on device. Try 720p or a shorter clip."
+                )
+            }
+        }
+    }
+
+    fun exportShortClip(
+        startMs: Long,
+        endMs: Long,
+        captionText: String,
+        shortsTitle: String
+    ) {
+        val project = activeProject.value
+        if (project == null || project.primaryVideoUri.isBlank()) {
+            _exportState.value = ExportUiState.Error("Select or import a gameplay video first.")
+            return
+        }
+        if (!isFounderAdmin && userSettings.value.shortsExportedToday >= UserSettings.FREE_DAILY_SHORTS_LIMIT) {
+            _exportState.value = ExportUiState.Error("Free daily Shorts limit reached.")
+            return
+        }
+
+        val singleShortClip = TimelineClipEntity(
+            projectId = project.id,
+            orderIndex = 0,
+            sourceUri = project.primaryVideoUri,
+            label = shortsTitle.ifBlank { "Short Highlight" },
+            originalDurationMs = project.totalDurationMs.coerceAtLeast(endMs),
+            trimStartMs = startMs.coerceAtLeast(0L),
+            trimEndMs = endMs.coerceAtLeast(startMs + 1500L)
+        )
+
+        viewModelScope.launch {
+            _exportState.value = ExportUiState.Exporting(2, "Rendering 9:16 Vertical Short...")
+            val result = videoExporter.exportProjectToMp4(
+                project = project.copy(captionText = captionText),
+                clips = listOf(singleShortClip),
+                overrideAspectRatio = AspectRatioMode.VERTICAL_9_16,
+                qualityHeight = 1080,
+                customOverlayText = shortsTitle.take(28)
+            ) { pct, stage ->
+                _exportState.value = ExportUiState.Exporting(pct, stage)
+            }
+
+            result.onSuccess { outcome ->
+                dao.insertExport(
+                    ExportRecordEntity(
+                        projectId = project.id,
+                        projectTitle = shortsTitle.ifBlank { "${project.title} Short" },
+                        outputPath = outcome.outputPath,
+                        formatLabel = "Shorts 9:16 • MP4",
+                        fileSizeBytes = outcome.fileSizeBytes,
+                        durationMs = outcome.durationMs
+                    )
+                )
+                prefsRepo.recordShortsExport()
+                _exportState.value = ExportUiState.Success(
+                    outputPath = outcome.outputPath,
+                    formatLabel = "Shorts 9:16 MP4",
+                    savedToGallery = outcome.savedToGallery
+                )
+                showBanner("Vertical 9:16 Short exported successfully!")
+            }.onFailure { err ->
+                _exportState.value = ExportUiState.Error(err.localizedMessage ?: "Shorts export failed.")
+            }
+        }
+    }
+
+    fun cancelActiveExport() {
+        videoExporter.cancelExport()
+        _exportState.value = ExportUiState.Idle
+        showBanner("Export cancelled.")
+    }
+
+    fun deleteExportRecord(record: ExportRecordEntity) {
+        viewModelScope.launch {
+            runCatching { File(record.outputPath).delete() }
+            dao.deleteExport(record.id)
+            refreshDeviceHealth()
+            showBanner("Export file removed.")
+        }
+    }
+
+    fun buildShareFileIntent(filePath: String, mimeType: String): Intent? {
+        val file = File(filePath)
+        if (!file.exists()) return null
+        return runCatching {
+            val contentUri = FileProvider.getUriForFile(
+                appContext,
+                "${appContext.packageName}.fileprovider",
+                file
+            )
+            Intent(Intent.ACTION_SEND).apply {
+                type = mimeType
+                putExtra(Intent.EXTRA_STREAM, contentUri)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+        }.getOrNull()
+    }
+
+    // --- Procedural SFX & Meme Library ---
+    fun previewMemeSfx(preset: OriginalMemePreset) {
+        viewModelScope.launch {
+            runCatching { sfxEngine.previewSfx(preset.sfxWaveType) }
+                .onFailure { showBanner("Audio preview unavailable: ${it.localizedMessage}") }
+        }
+    }
+
+    fun applyMemePresetToProject(preset: OriginalMemePreset) {
+        if (activeProject.value == null) {
+            showBanner("Open a project first to attach meme SFX & reaction badge.")
+            return
+        }
+        viewModelScope.launch {
+            val wavUri = sfxEngine.exportSfxToWavUri(preset)
+            updateActiveProject {
+                it.copy(
+                    appliedMemeLabel = preset.overlayText,
+                    appliedSfxId = preset.id,
+                    bgMusicUri = wavUri.toString(),
+                    bgMusicLabel = "SFX: ${preset.title}"
+                )
+            }
+            showBanner("Applied \"${preset.title}\" reaction badge & original SFX to active project.")
+        }
+    }
+
+    fun addUserCustomMeme(title: String, category: String, assetType: String, uriOrText: String) {
+        if (title.isBlank() || uriOrText.isBlank()) return
+        viewModelScope.launch {
+            dao.insertCustomMeme(
+                CustomMemeAssetEntity(
+                    title = title.trim(),
+                    category = category,
+                    assetType = assetType,
+                    uriOrText = uriOrText
+                )
+            )
+            showBanner("Added custom meme asset \"$title\".")
+        }
+    }
+
+    fun deleteCustomMeme(id: Long) {
+        viewModelScope.launch { dao.deleteCustomMeme(id) }
+    }
+
+    fun requestAiMemeSuggestions(userNote: String) {
+        val project = activeProject.value
+        val gameName = project?.let {
+            runCatching { GameCategory.valueOf(it.gameCategory).displayName }.getOrDefault("Gaming")
+        } ?: "Gaming"
+
+        viewModelScope.launch {
+            _memeSuggestState.value = MemeSuggestUiState.Loading
+            try {
+                val items = aiService.suggestContextualMemes(
+                    gameName = gameName,
+                    moments = activeMoments.value,
+                    userNote = userNote
+                )
+                _memeSuggestState.value = MemeSuggestUiState.Success(items)
+            } catch (e: TimeoutCancellationException) {
+                _memeSuggestState.value = MemeSuggestUiState.Error("Meme suggestion timed out. Try again.")
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e(TAG, "Meme suggestions failed", e)
+                _memeSuggestState.value = MemeSuggestUiState.Error(e.localizedMessage ?: "Failed to suggest memes.")
+            }
+        }
+    }
+
+    // --- Hindi/Hinglish & Multilingual AI Commentary ---
+    fun generateCommentary(
+        language: CommentaryLanguage,
+        style: CommentaryStyle,
+        customContext: String
+    ) {
+        val project = activeProject.value
+        val gameName = project?.let {
+            runCatching { GameCategory.valueOf(it.gameCategory).displayName }.getOrDefault("Gaming")
+        } ?: "Gaming"
+        val title = project?.title ?: "Gameplay Highlights"
+
+        viewModelScope.launch {
+            _commentaryState.value = AiTextState.Loading
+            try {
+                val full = aiService.streamCommentary(
+                    gameName = gameName,
+                    videoTitle = title,
+                    moments = activeMoments.value,
+                    customContext = customContext,
+                    language = language,
+                    style = style
+                ) { partial ->
+                    _commentaryState.value = AiTextState.Streaming(partial)
+                }
+                if (full.isNotBlank()) {
+                    _commentaryState.value = AiTextState.Success(full)
+                } else {
+                    _commentaryState.value = AiTextState.Error("AI returned an empty commentary script.")
+                }
+            } catch (e: TimeoutCancellationException) {
+                _commentaryState.value = AiTextState.Error("Commentary generation timed out. Try again.")
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e(TAG, "Commentary failed", e)
+                _commentaryState.value = AiTextState.Error(e.localizedMessage ?: "Commentary generation failed.")
+            }
+        }
+    }
+
+    // --- YouTube SEO Assistant ---
+    fun generateSeoPack(language: CommentaryLanguage, extraTopic: String) {
+        val project = activeProject.value
+        val gameName = project?.let {
+            runCatching { GameCategory.valueOf(it.gameCategory).displayName }.getOrDefault("Gaming")
+        } ?: "Gaming"
+        val title = project?.title ?: extraTopic.ifBlank { "Gaming Highlights" }
+        val durationMs = project?.totalDurationMs ?: 600_000L
+
+        viewModelScope.launch {
+            _seoState.value = SeoUiState.Loading
+            try {
+                val pack = aiService.generateSeoPack(
+                    gameName = gameName,
+                    videoTitle = title,
+                    durationMs = durationMs,
+                    moments = activeMoments.value,
+                    language = language,
+                    extraTopic = extraTopic
+                )
+                _seoState.value = SeoUiState.Success(pack)
+            } catch (e: TimeoutCancellationException) {
+                _seoState.value = SeoUiState.Error("SEO generation timed out. Please retry.")
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e(TAG, "SEO generation failed", e)
+                _seoState.value = SeoUiState.Error(e.localizedMessage ?: "SEO generation failed.")
+            }
+        }
+    }
+
+    // --- Thumbnail Studio ---
+    fun updateThumbnailConfig(transform: (ThumbnailConfig) -> ThumbnailConfig) {
+        _thumbnailConfig.update(transform)
+        refreshThumbnailPreview()
+    }
+
+    fun loadThumbnailScreenshot(uri: Uri) {
+        viewModelScope.launch {
+            val bmp = thumbnailRenderer.loadBitmapFromUri(uri)
+            if (bmp != null) {
+                _thumbnailBgBitmap.value = bmp
+                _thumbnailConfig.update { it.copy(sourceImageUri = uri.toString()) }
+                refreshThumbnailPreview()
+                showBanner("Loaded gameplay screenshot into Thumbnail Studio.")
+            } else {
+                showBanner("Could not decode selected screenshot.")
+            }
+        }
+    }
+
+    fun grabFrameFromActiveVideoForThumbnail(timestampMs: Long) {
+        val uriStr = activeProject.value?.primaryVideoUri.orEmpty()
+        if (uriStr.isBlank()) {
+            showBanner("Import a gameplay video first to grab a frame.")
+            return
+        }
+        viewModelScope.launch {
+            val bmp = thumbnailRenderer.extractFrameFromVideo(Uri.parse(uriStr), timestampMs)
+            if (bmp != null) {
+                _thumbnailBgBitmap.value = bmp
+                refreshThumbnailPreview()
+                showBanner("Extracted gameplay frame for thumbnail.")
+            } else {
+                showBanner("Could not extract frame from video.")
+            }
+        }
+    }
+
+    private fun refreshThumbnailPreview() {
+        val cfg = _thumbnailConfig.value
+        val bg = _thumbnailBgBitmap.value
+        _thumbnailPreview.value = thumbnailRenderer.renderThumbnailBitmap(cfg, bg, 640, 360)
+    }
+
+    fun exportHighResThumbnail() {
+        viewModelScope.launch {
+            val res = thumbnailRenderer.saveHighResThumbnail(_thumbnailConfig.value, _thumbnailBgBitmap.value)
+            res.onSuccess { file ->
+                _thumbnailSavedPath.value = file.absolutePath
+                showBanner("Exported 1280×720 HD Thumbnail to Pictures/NexvoroAI!")
+            }.onFailure { err ->
+                showBanner("Thumbnail export failed: ${err.localizedMessage}")
+            }
+        }
+    }
+
+    // --- Official One-Tap Google Sign-In + YouTube Data API v3 & Analytics API v2 ---
+    fun getYouTubeOAuthConsentUri(): Uri? = youtubeRepo.buildOfficialOAuthConsentUri()
+
+    fun startOneTapGoogleYouTubeConnect(
+        activity: android.app.Activity,
+        onNeedsConsent: (android.content.IntentSender) -> Unit
+    ) {
+        viewModelScope.launch {
+            _youtubeState.update {
+                it.copy(
+                    isLoading = true,
+                    errorMessage = "",
+                    statusMessage = "Opening Google Sign-In & YouTube permissions..."
+                )
+            }
+            when (val res = googleAuthManager.startOneTapGoogleYouTubeConnect(activity)) {
+                is YouTubeAuthFlowResult.AccessTokenReady -> {
+                    connectYouTubeWithBearerToken(res.accessToken)
+                }
+                is YouTubeAuthFlowResult.NeedsConsentDialog -> {
+                    _youtubeState.update { it.copy(isLoading = false, statusMessage = "Tick Allow on Google permissions popup...") }
+                    onNeedsConsent(res.intentSender)
+                }
+                is YouTubeAuthFlowResult.SignedInAccountOnly -> {
+                    _signedInGoogleAccount.value = res.account
+                    prefsRepo.saveVerifiedGoogleAccount(res.account.email, res.account.displayName, res.account.photoUrl)
+                    _youtubeState.update { it.copy(isLoading = false, statusMessage = res.reason, errorMessage = "") }
+                    if (currentScreen == AppScreen.ONBOARDING) {
+                        prefsRepo.setOnboardingCompleted(true)
+                        _backStack.value = listOf(AppScreen.HOME)
+                    }
+                    if (res.account.isFounderAdmin) {
+                        showBanner("Verified Founder PS PARTHIB (${res.account.email}) — Free Unlimited Admin Panel unlocked!")
+                    } else {
+                        showBanner("Signed in as ${res.account.email}. Founder Admin Panel is restricted to owner Gmail only.")
+                    }
+                }
+                is YouTubeAuthFlowResult.Failure -> {
+                    _youtubeState.update { it.copy(isLoading = false, errorMessage = res.message) }
+                }
+            }
+        }
+    }
+
+    fun onGoogleConsentResult(activity: android.app.Activity, data: Intent?) {
+        googleAuthManager.extractAccessTokenFromConsentResult(activity, data)
+            .onSuccess { token ->
+                connectYouTubeWithBearerToken(token)
+            }
+            .onFailure { err ->
+                _youtubeState.update {
+                    it.copy(
+                        isLoading = false,
+                        errorMessage = err.localizedMessage ?: "YouTube permission consent was cancelled."
+                    )
+                }
+            }
+    }
+
+    fun connectYouTubeWithBearerToken(accessToken: String) {
+        val clean = accessToken.trim()
+        if (clean.isBlank()) {
+            _youtubeState.update { it.copy(errorMessage = "Enter a valid Google OAuth 2.0 access token.") }
+            return
+        }
+        viewModelScope.launch {
+            _youtubeState.update { it.copy(isLoading = true, errorMessage = "", statusMessage = "Verifying Google account & YouTube channel...") }
+
+            // 1. Cryptographically verify Google Account email via OAuth userinfo endpoint (for strict Founder Admin check)
+            val verifiedProfile = youtubeRepo.fetchVerifiedGoogleUserInfo(clean).getOrNull()
+            if (verifiedProfile != null) {
+                _signedInGoogleAccount.value = verifiedProfile
+                prefsRepo.saveVerifiedGoogleAccount(verifiedProfile.email, verifiedProfile.displayName, verifiedProfile.photoUrl)
+                if (currentScreen == AppScreen.ONBOARDING) {
+                    prefsRepo.setOnboardingCompleted(true)
+                    _backStack.value = listOf(AppScreen.HOME)
+                }
+                if (verifiedProfile.isFounderAdmin) {
+                    showBanner("Verified Founder PS PARTHIB (${verifiedProfile.email}) — Free Unlimited Admin Panel unlocked!")
+                } else {
+                    showBanner("Verified Google account: ${verifiedProfile.email}")
+                }
+            }
+
+            // 2. Fetch authorized YouTube Channel, Comments, Live Chat & Analytics
+            val channelRes = youtubeRepo.fetchAuthorizedChannel(clean)
+            channelRes.onSuccess { channel ->
+                lastYouTubeBearerToken = clean
+                prefsRepo.saveYouTubeChannelMeta(channel.channelId, channel.title)
+                val comments = youtubeRepo.fetchAuthorizedComments(clean, channel.channelId).getOrDefault(emptyList())
+                val liveInfo = youtubeRepo.fetchActiveLiveBroadcast(clean).getOrNull()
+                val liveMsgs = if (liveInfo != null) {
+                    youtubeRepo.fetchLiveChatMessages(clean, liveInfo.first).getOrDefault(emptyList())
+                } else emptyList()
+
+                val fmt = SimpleDateFormat("yyyy-MM-dd", Locale.US)
+                val cal = Calendar.getInstance()
+                val endDate = fmt.format(cal.time)
+                cal.add(Calendar.DAY_OF_YEAR, -28)
+                val startDate = fmt.format(cal.time)
+                val analytics = youtubeRepo.fetchAuthorizedAnalytics(clean, startDate, endDate).getOrNull()
+
+                _youtubeState.update {
+                    it.copy(
+                        isLoading = false,
+                        channel = channel,
+                        comments = comments,
+                        analytics = analytics,
+                        activeLiveChatId = liveInfo?.first.orEmpty(),
+                        activeLiveTitle = liveInfo?.second.orEmpty(),
+                        liveChatMessages = liveMsgs,
+                        statusMessage = "Connected to ${channel.title}",
+                        errorMessage = ""
+                    )
+                }
+            }.onFailure { err ->
+                val note = if (verifiedProfile != null) {
+                    "Signed in as ${verifiedProfile.email}. YouTube channel sync note: ${err.localizedMessage}"
+                } else {
+                    err.localizedMessage ?: "YouTube API authorization failed."
+                }
+                _youtubeState.update {
+                    it.copy(
+                        isLoading = false,
+                        errorMessage = note
+                    )
+                }
+            }
+        }
+    }
+
+    fun disconnectYouTube() {
+        viewModelScope.launch {
+            lastYouTubeBearerToken = ""
+            _liveAutoPilotEnabled.value = false
+            _signedInGoogleAccount.value = null
+            googleAuthManager.clearGoogleSignInState()
+            prefsRepo.clearYouTubeSession()
+            prefsRepo.setOnboardingCompleted(false)
+            _youtubeState.value = YouTubeUiState(isOAuthClientConfigured = true)
+            _backStack.value = listOf(AppScreen.ONBOARDING)
+            showBanner("Signed out of Google. Sign in with Google to continue.")
+        }
+    }
+
+    fun draftCommentReply(viewerComment: String) {
+        if (viewerComment.isBlank()) return
+        val gameName = activeProject.value?.let {
+            runCatching { GameCategory.valueOf(it.gameCategory).displayName }.getOrDefault("Gaming")
+        } ?: "Gaming"
+        viewModelScope.launch {
+            _commentReplyState.value = AiTextState.Loading
+            try {
+                val res = aiService.streamCommentReply(
+                    viewerComment = viewerComment,
+                    gameName = gameName,
+                    language = userSettings.value.preferredLanguage
+                ) { partial ->
+                    _commentReplyState.value = AiTextState.Streaming(partial)
+                }
+                _commentReplyState.value = AiTextState.Success(res)
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                _commentReplyState.value = AiTextState.Error(e.localizedMessage ?: "Reply draft failed.")
+            }
+        }
+    }
+
+    fun requestAnalyticsAiCoaching(creatorQuestion: String) {
+        val snap = _youtubeState.value.analytics
+        val summary = if (snap != null) {
+            "Real authorized metrics (${snap.dateRangeLabel}): Views=${snap.views}, WatchTimeMins=${snap.watchTimeMinutes}, " +
+                "AvgViewDurationSec=${snap.averageViewDurationSec}, SubsGained=${snap.subscribersGained}, SubsLost=${snap.subscribersLost}. " +
+                "Creator question: ${creatorQuestion.ifBlank { "How can I improve CTR and retention?" }}"
+        } else {
+            "No YouTube Analytics account connected yet (do NOT invent numbers). Creator question: " +
+                creatorQuestion.ifBlank { "How should a gaming channel diagnose high impressions with low CTR or early drop-offs?" }
+        }
+        viewModelScope.launch {
+            _analyticsAdviceState.value = AiTextState.Loading
+            try {
+                val full = aiService.streamAnalyticsAdvice(summary) { partial ->
+                    _analyticsAdviceState.value = AiTextState.Streaming(partial)
+                }
+                _analyticsAdviceState.value = AiTextState.Success(full)
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                _analyticsAdviceState.value = AiTextState.Error(e.localizedMessage ?: "AI coaching failed.")
+            }
+        }
+    }
+
+    // --- Settings, Voice Customizer & 18+ Age Verification ---
+    fun updateDefaultExportQuality(quality: String) {
+        viewModelScope.launch { prefsRepo.setDefaultExportQuality(quality) }
+    }
+
+    fun updatePreferredLanguage(lang: CommentaryLanguage) {
+        viewModelScope.launch { prefsRepo.setPreferredLanguage(lang) }
+    }
+
+    fun updateFrameSampleCount(count: Int) {
+        viewModelScope.launch { prefsRepo.setFrameSampleCount(count) }
+    }
+
+    fun updateVoiceProfile(profile: com.example.data.local.NexvoroVoiceProfile) {
+        viewModelScope.launch {
+            prefsRepo.setVoiceProfile(profile)
+            showBanner("NEXVORO voice switched to ${profile.displayName}.")
+        }
+    }
+
+    fun updateVoiceTuning(pitch: Float, rate: Float, voiceName: String) {
+        viewModelScope.launch {
+            prefsRepo.setVoiceTuning(pitch, rate, voiceName)
+        }
+    }
+
+    fun setWakeWordOnly(enabled: Boolean) {
+        viewModelScope.launch {
+            prefsRepo.setWakeWordOnly(enabled)
+            showBanner(
+                if (enabled) "Wake-Word Guard ON — NEXVORO only replies when you call \"Nexvoro\"."
+                else "Direct Voice Mode ON — NEXVORO listens to all commands (still ignores Jarvis)."
+            )
+        }
+    }
+
+    fun submitBirthYearAgeVerification(birthYear: Int) {
+        val currentYear = Calendar.getInstance().get(Calendar.YEAR)
+        if (birthYear !in 1920..currentYear) {
+            showBanner("Please enter a valid 4-digit birth year (e.g., 2006).")
+            return
+        }
+        val age = currentYear - birthYear
+        val isAdult = age >= 18
+        viewModelScope.launch {
+            prefsRepo.saveAgeVerification(birthYear, isAdult)
+            if (isAdult) {
+                showBanner("Age verified ($age years) — 18+ Mature Creator Mode is now available.")
+            } else {
+                showBanner("Account verified as under 18 — Safe Mode is strictly locked for your protection.")
+            }
+        }
+    }
+
+    fun setMatureCreatorMode(enabled: Boolean) {
+        if (enabled && !isAgeAdultOrFounder.value) {
+            showBanner("Complete 18+ Age Verification or sign in as Founder Admin first.")
+            return
+        }
+        viewModelScope.launch {
+            prefsRepo.setMatureCreatorMode(enabled)
+            showBanner(
+                if (enabled) "18+ Mature Creator & Roast Mode ENABLED."
+                else "Safe Mode ENABLED."
+            )
+        }
+    }
+
+    fun handleSpokenVoiceUtterance(rawTranscript: String): com.example.data.media.WakeWordResult {
+        val wakeRequired = userSettings.value.wakeWordOnlyEnabled
+        val result = com.example.data.media.NexvoroWakeWordFilter.evaluateSpokenUtterance(
+            rawTranscript = rawTranscript,
+            wakeWordRequired = wakeRequired
+        )
+        if (result is com.example.data.media.WakeWordResult.Accepted) {
+            sendJarvisCommand(result.cleanedCommand, channel = "VOICE")
+        }
+        return result
+    }
+
+    fun sendLiveVisualFixCommand(bitmap: Bitmap, spokenPrompt: String, sourceLabel: String) {
+        clearJarvisAttachment()
+        _jarvisAttachment.value = JarvisAttachment(
+            displayName = sourceLabel,
+            mimeType = "image/jpeg",
+            bitmap = bitmap
+        )
+        val prompt = spokenPrompt.trim().ifBlank {
+            "Inspect this live $sourceLabel carefully. Identify any error, problem, or setting issue shown and explain step-by-step how to fix it clearly."
+        }
+        sendJarvisCommand(prompt, channel = "LIVE_VISUAL")
+    }
+
+    fun exportCapturedChatTranscript() {
+        viewModelScope.launch {
+            val logs = dao.getAllChatLogs()
+            if (logs.isEmpty()) {
+                showBanner("No captured chat or voice logs yet.")
+                return@launch
+            }
+            val fmt = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US)
+            val transcript = buildString {
+                appendLine("=== NEXVORO AI — CAPTURED CHAT & VOICE TRANSCRIPT ===")
+                appendLine("Owner: PS PARTHIB")
+                appendLine("Entries: ${logs.size}")
+                appendLine()
+                logs.forEach { entry ->
+                    val speaker = if (entry.isUser) "PS PARTHIB (${entry.channel})" else "NEXVORO AI"
+                    appendLine("[${fmt.format(Date(entry.createdAtMs))}] $speaker:")
+                    appendLine(entry.messageText)
+                    if (entry.attachmentBadge.isNotBlank()) {
+                        appendLine("  [Attachment: ${entry.attachmentBadge}]")
+                    }
+                    appendLine()
+                }
+            }
+            saveTextAsDocument(
+                title = "NEXVORO Transcript (${logs.size} msgs)",
+                docType = "VOICE_CHAT_CAPTURE",
+                language = "Multi-Language",
+                content = transcript
+            )
+        }
+    }
+
+    fun clearCache() {
+        val freed = deviceInspector.clearAppCache()
+        refreshDeviceHealth()
+        showBanner("Cleared ${com.example.data.media.formatFileSize(freed)} of temporary cache.")
+    }
+
+    // --- JARVIS Command Core, Vision/Doc Reader, Translator, Auto-Edit & Schedule Engine ---
+    fun consumeJarvisSpeakEvent() {
+        _jarvisSpeakEvent.value = null
+    }
+
+    fun speakTextWithJarvis(text: String, localeTag: String = "en-US") {
+        if (text.isNotBlank()) {
+            _jarvisSpeakEvent.value = JarvisSpeakEvent(text, localeTag)
+        }
+    }
+
+    fun setJarvisLanguageMode(mode: String) {
+        _jarvisLanguageMode.value = mode
+    }
+
+    fun toggleJarvisWebSearch() {
+        _jarvisWebSearchEnabled.update { !it }
+    }
+
+    fun clearJarvisAttachment() {
+        _jarvisAttachment.value?.bitmap?.let { runCatching { it.recycle() } }
+        _jarvisAttachment.value = null
+    }
+
+    fun attachImageForJarvis(uri: Uri) {
+        viewModelScope.launch {
+            val bmp = thumbnailRenderer.loadBitmapFromUri(uri)
+            if (bmp != null) {
+                clearJarvisAttachment()
+                _jarvisAttachment.value = JarvisAttachment(
+                    displayName = uri.lastPathSegment?.takeLast(24) ?: "Attached Photo",
+                    mimeType = "image/jpeg",
+                    bitmap = bmp
+                )
+                showBanner("Photo attached — ask NEXVORO to read, translate, or fix it.")
+            } else {
+                showBanner("Could not read selected image.")
+            }
+        }
+    }
+
+    fun attachDocumentForJarvis(uri: Uri) {
+        viewModelScope.launch {
+            runCatching {
+                val mime = appContext.contentResolver.getType(uri) ?: "text/plain"
+                val name = uri.lastPathSegment?.substringAfterLast('/')?.take(28) ?: "Attached Document"
+                val bytes = appContext.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                    ?: error("Unable to open selected document.")
+                if (bytes.size > 15 * 1024 * 1024) {
+                    error("File exceeds 15 MB mobile AI limit.")
+                }
+                clearJarvisAttachment()
+                if (mime == "application/pdf") {
+                    _jarvisAttachment.value = JarvisAttachment(
+                        displayName = name,
+                        mimeType = "application/pdf",
+                        rawBytes = bytes
+                    )
+                } else {
+                    val decoded = bytes.toString(Charsets.UTF_8)
+                    _jarvisAttachment.value = JarvisAttachment(
+                        displayName = name,
+                        mimeType = mime,
+                        extractedText = decoded
+                    )
+                }
+                showBanner("Document \"$name\" ready for NEXVORO reading & summary.")
+            }.onFailure { err ->
+                showBanner("Could not read document: ${err.localizedMessage}")
+            }
+        }
+    }
+
+    fun translateWithJarvis(sourceText: String, targetLanguage: String) {
+        val clean = sourceText.trim()
+        if (clean.isBlank()) return
+        viewModelScope.launch {
+            _translationState.value = TranslationUiState.Loading
+            try {
+                val res = jarvisEngine.translateText(clean, targetLanguage)
+                _translationState.value = TranslationUiState.Success(res)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _translationState.value = TranslationUiState.Error(e.localizedMessage ?: "Translation failed.")
+            }
+        }
+    }
+
+    fun sendJarvisCommand(rawCommand: String, channel: String = "CHAT") {
+        val clean = rawCommand.trim()
+        val currentAttachment = _jarvisAttachment.value
+        if (clean.isBlank() && currentAttachment == null) return
+        val promptText = clean.ifBlank { "Please read, explain, and summarize this attached file." }
+        val badge = currentAttachment?.displayName.orEmpty()
+        val sessionId = _activeChatSessionId.value
+        val effectiveChannel = if (_proCodingModeEnabled.value && channel == "CHAT") "CODE" else channel
+
+        _jarvisMessages.update {
+            it + JarvisMessage(
+                isUser = true,
+                text = promptText,
+                attachmentBadge = badge
+            )
+        }
+
+        viewModelScope.launch {
+            runCatching {
+                val existingLogs = dao.getChatLogsForSession(sessionId)
+                dao.insertChatLog(
+                    com.example.data.local.NexvoroChatLogEntity(
+                        sessionId = sessionId,
+                        isUser = true,
+                        channel = effectiveChannel,
+                        messageText = promptText,
+                        attachmentBadge = badge
+                    )
+                )
+                val existingSession = chatSessions.value.firstOrNull { it.sessionId == sessionId }
+                val sessionTitle = existingSession?.title?.ifBlank { promptText.take(44) }
+                    ?: promptText.take(44)
+                dao.upsertChatSession(
+                    com.example.data.local.NexvoroChatSessionEntity(
+                        sessionId = sessionId,
+                        title = sessionTitle,
+                        messageCount = existingLogs.size + 1,
+                        createdAtMs = existingSession?.createdAtMs ?: System.currentTimeMillis(),
+                        updatedAtMs = System.currentTimeMillis()
+                    )
+                )
+            }
+            _jarvisThinking.value = true
+            try {
+                val res = jarvisEngine.processJarvisCommand(
+                    command = promptText,
+                    activeProjectTitle = activeProject.value?.title,
+                    hasLoadedVideo = activeProject.value != null,
+                    hasExportedMp4 = exports.value.isNotEmpty(),
+                    isYouTubeConnected = _youtubeState.value.channel != null,
+                    conversationLanguageMode = _jarvisLanguageMode.value,
+                    webSearchEnabled = _jarvisWebSearchEnabled.value,
+                    attachment = currentAttachment,
+                    recentHistory = _jarvisMessages.value,
+                    isMatureCreatorMode = effectiveMatureModeEnabled.value,
+                    isFounderAdmin = isFounderAdmin,
+                    proCodingMode = _proCodingModeEnabled.value
+                )
+                if (res.suggestedScheduleHours > 0) {
+                    _preferredScheduleHours.value = res.suggestedScheduleHours
+                }
+                _jarvisMessages.update {
+                    it + JarvisMessage(
+                        isUser = false,
+                        text = res.replyText,
+                        action = res.action,
+                        actionNote = res.actionSummary,
+                        voiceLocaleTag = res.voiceLocaleTag,
+                        webSources = res.webSources,
+                        suggestedScheduleHours = res.suggestedScheduleHours,
+                        followUpSuggestions = res.followUpSuggestions
+                    )
+                }
+                runCatching {
+                    dao.insertChatLog(
+                        com.example.data.local.NexvoroChatLogEntity(
+                            sessionId = sessionId,
+                            isUser = false,
+                            channel = effectiveChannel,
+                            messageText = res.replyText,
+                            actionName = res.action.name,
+                            actionNote = res.actionSummary,
+                            voiceLocaleTag = res.voiceLocaleTag
+                        )
+                    )
+                    val existingSession = chatSessions.value.firstOrNull { it.sessionId == sessionId }
+                    val updatedCount = dao.getChatLogsForSession(sessionId).size
+                    dao.upsertChatSession(
+                        com.example.data.local.NexvoroChatSessionEntity(
+                            sessionId = sessionId,
+                            title = existingSession?.title ?: promptText.take(44),
+                            messageCount = updatedCount,
+                            createdAtMs = existingSession?.createdAtMs ?: System.currentTimeMillis(),
+                            updatedAtMs = System.currentTimeMillis()
+                        )
+                    )
+                }
+                _jarvisSpeakEvent.value = JarvisSpeakEvent(res.speakText, res.voiceLocaleTag)
+                clearJarvisAttachment()
+
+                // Auto-trigger real AI Image or AI Video generation immediately if requested!
+                if (res.action == JarvisActionType.GENERATE_AI_IMAGE) {
+                    val imgPrompt = res.mediaPrompt.ifBlank { promptText }
+                    generateAiImageFromPrompt(imgPrompt, appendUserEcho = false)
+                } else if (res.action == JarvisActionType.GENERATE_AI_VIDEO) {
+                    val vidPrompt = res.mediaPrompt.ifBlank { promptText }
+                    generateAiVideoFromPrompt(vidPrompt, appendUserEcho = false)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e(TAG, "NEXVORO command failed", e)
+                _jarvisMessages.update {
+                    it + JarvisMessage(
+                        isUser = false,
+                        text = "Boss, I hit a network/AI error: ${e.localizedMessage ?: "Check internet connection and retry."}"
+                    )
+                }
+            } finally {
+                _jarvisThinking.value = false
+            }
+        }
+    }
+
+    fun generateAiImageFromPrompt(prompt: String, appendUserEcho: Boolean = true) {
+        val clean = prompt.trim()
+        if (clean.isBlank()) {
+            _aiMediaGenState.value = AiMediaGenUiState.Error("Enter a prompt describing the AI image to create.")
+            return
+        }
+        viewModelScope.launch {
+            if (appendUserEcho) {
+                _jarvisMessages.update {
+                    it + JarvisMessage(isUser = true, text = "Generate AI Image: $clean")
+                }
+            }
+            _aiMediaGenState.value = AiMediaGenUiState.Generating(
+                progress = 0.35f,
+                stage = "Creating AI image with Gemini (may take 30-60s)...",
+                isVideo = false
+            )
+            try {
+                val res = aiMediaGenerator.generateAiImage(appContext, clean)
+                _aiMediaGenState.value = AiMediaGenUiState.SuccessImage(res.filePath, res.prompt)
+                _jarvisMessages.update {
+                    it + JarvisMessage(
+                        isUser = false,
+                        text = "Here is your AI-generated image (${res.width}×${res.height}) for: \"${res.prompt}\"",
+                        generatedImagePath = res.filePath,
+                        followUpSuggestions = listOf(
+                            "Turn this idea into an AI video",
+                            "Create another version in cyberpunk neon style"
+                        )
+                    )
+                }
+                prefsRepo.recordAiUsage()
+                _jarvisSpeakEvent.value = JarvisSpeakEvent("Your AI image is ready, Parthib.", "en-US")
+                showBanner("AI Image created and saved!")
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e(TAG, "AI image generation failed", e)
+                val errMsg = e.localizedMessage ?: "AI image generation failed. Check network or Firebase Blaze quota."
+                _aiMediaGenState.value = AiMediaGenUiState.Error(errMsg)
+                _jarvisMessages.update {
+                    it + JarvisMessage(isUser = false, text = "AI Image error: $errMsg")
+                }
+            }
+        }
+    }
+
+    fun generateAiVideoFromPrompt(prompt: String, appendUserEcho: Boolean = true) {
+        val clean = prompt.trim()
+        if (clean.isBlank()) {
+            _aiMediaGenState.value = AiMediaGenUiState.Error("Enter a prompt describing the AI video to create.")
+            return
+        }
+        viewModelScope.launch {
+            if (appendUserEcho) {
+                _jarvisMessages.update {
+                    it + JarvisMessage(isUser = true, text = "Generate AI Video: $clean")
+                }
+            }
+            _aiMediaGenState.value = AiMediaGenUiState.Generating(
+                progress = 0.08f,
+                stage = "Starting AI Video Studio (3 scenes + H.264 MP4)...",
+                isVideo = true
+            )
+            try {
+                val res = aiMediaGenerator.generateAiVideoMp4(appContext, clean) { p, stage ->
+                    _aiMediaGenState.value = AiMediaGenUiState.Generating(p, stage, isVideo = true)
+                }
+                _aiMediaGenState.value = AiMediaGenUiState.SuccessVideo(
+                    videoFilePath = res.videoFilePath,
+                    previewImagePath = res.previewImagePath,
+                    prompt = res.prompt,
+                    durationMs = res.durationMs
+                )
+                runCatching {
+                    dao.insertExport(
+                        ExportRecordEntity(
+                            projectId = activeProject.value?.id ?: 0L,
+                            projectTitle = "NEXVORO AI Video • ${clean.take(24)}",
+                            outputPath = res.videoFilePath,
+                            formatLabel = "AI Video MP4 (720p • ${res.sceneCount} Scenes)",
+                            fileSizeBytes = res.fileSizeBytes,
+                            durationMs = res.durationMs
+                        )
+                    )
+                }
+                _jarvisMessages.update {
+                    it + JarvisMessage(
+                        isUser = false,
+                        text = "Your AI Video MP4 (${res.durationMs / 1000}s, ${res.sceneCount} cinematic scenes) is ready! Tap below to play, share, or edit it in Studio.",
+                        generatedImagePath = res.previewImagePath,
+                        generatedVideoPath = res.videoFilePath,
+                        followUpSuggestions = listOf(
+                            "Write a viral YouTube title & description for this video",
+                            "Generate a matching thumbnail image"
+                        )
+                    )
+                }
+                prefsRepo.recordAiUsage()
+                _jarvisSpeakEvent.value = JarvisSpeakEvent("Your AI video is ready, Parthib.", "en-US")
+                showBanner("AI Video MP4 created & saved to Export Center!")
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e(TAG, "AI video generation failed", e)
+                val errMsg = e.localizedMessage ?: "AI video generation failed. Check network or Firebase Blaze quota."
+                _aiMediaGenState.value = AiMediaGenUiState.Error(errMsg)
+                _jarvisMessages.update {
+                    it + JarvisMessage(isUser = false, text = "AI Video error: $errMsg")
+                }
+            }
+        }
+    }
+
+    fun openGeneratedVideoInStudio(videoFilePath: String, title: String) {
+        viewModelScope.launch {
+            val file = File(videoFilePath)
+            if (!file.exists()) {
+                showBanner("Generated video file not found.")
+                return@launch
+            }
+            val uriStr = Uri.fromFile(file).toString()
+            val projectId = dao.insertProject(
+                VideoProjectEntity(
+                    title = title.take(36).ifBlank { "NEXVORO AI Video" },
+                    gameCategory = GameCategory.SHORTS_REELS.name,
+                    primaryVideoUri = uriStr,
+                    totalDurationMs = 9000L,
+                    width = 720,
+                    height = 720
+                )
+            )
+            dao.insertClip(
+                TimelineClipEntity(
+                    projectId = projectId,
+                    orderIndex = 0,
+                    sourceUri = uriStr,
+                    label = "AI Generated Clip",
+                    originalDurationMs = 9000L,
+                    trimStartMs = 0L,
+                    trimEndMs = 9000L
+                )
+            )
+            _activeProjectId.value = projectId
+            navigateTo(AppScreen.EDITING_STUDIO)
+            showBanner("AI Video loaded in Editing Studio!")
+        }
+    }
+
+    fun shareLocalMediaFile(filePath: String, mimeType: String) {
+        val file = File(filePath)
+        if (!file.exists()) {
+            showBanner("Media file not found on device.")
+            return
+        }
+        runCatching {
+            val uri = FileProvider.getUriForFile(appContext, "${appContext.packageName}.fileprovider", file)
+            val intent = Intent(Intent.ACTION_SEND).apply {
+                type = mimeType
+                putExtra(Intent.EXTRA_STREAM, uri)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            appContext.startActivity(
+                Intent.createChooser(intent, "Share NEXVORO AI Media").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            )
+        }.onFailure {
+            showBanner("Unable to share file: ${it.localizedMessage}")
+        }
+    }
+
+    fun saveGeneratedImageToMemeLibrary(filePath: String, label: String) {
+        viewModelScope.launch {
+            dao.insertCustomMeme(
+                CustomMemeAssetEntity(
+                    title = "AI Image: ${label.take(26)}",
+                    category = "AI_GENERATED",
+                    assetType = "USER_IMAGE",
+                    uriOrText = filePath
+                )
+            )
+            showBanner("Saved AI image to your Meme Library!")
+        }
+    }
+
+    fun executeJarvisAction(action: JarvisActionType, suggestedScheduleHours: Int = 0) {
+        if (suggestedScheduleHours > 0) {
+            _preferredScheduleHours.value = suggestedScheduleHours
+        }
+        when (action) {
+            JarvisActionType.NONE -> Unit
+            JarvisActionType.AUTO_EDIT_VIDEO -> {
+                if (activeProject.value == null) {
+                    showBanner("Import a raw video first, then NEXVORO will auto-edit it!")
+                    navigateTo(AppScreen.IMPORT_GAMEPLAY)
+                } else {
+                    runJarvisAutoEdit("Viral YouTube High-Retention + Scene-Matched Web Memes & Filters")
+                }
+            }
+            JarvisActionType.OPEN_STUDIO -> navigateTo(AppScreen.EDITING_STUDIO)
+            JarvisActionType.OPEN_REELS -> navigateTo(AppScreen.SHORTS_GENERATOR)
+            JarvisActionType.OPEN_FLOP_DOCTOR -> navigateTo(AppScreen.FLOP_DOCTOR)
+            JarvisActionType.OPEN_SCRIPT_DOCS -> navigateTo(AppScreen.SCRIPT_DOCS)
+            JarvisActionType.OPEN_LIVE_COPILOT -> navigateTo(AppScreen.LIVE_COPILOT)
+            JarvisActionType.OPEN_THUMBNAIL -> navigateTo(AppScreen.THUMBNAIL_STUDIO)
+            JarvisActionType.OPEN_SEO -> navigateTo(AppScreen.SEO_ASSISTANT)
+            JarvisActionType.EXPORT_MP4 -> {
+                navigateTo(AppScreen.EXPORT_CENTER)
+                exportActiveProject()
+            }
+            JarvisActionType.REVIEW_AND_SCHEDULE -> {
+                navigateTo(AppScreen.EXPORT_CENTER)
+            }
+            JarvisActionType.OPEN_VOICE_LIVE -> navigateTo(AppScreen.VOICE_STUDIO)
+            JarvisActionType.OPEN_YOUTUBE_STUDIO -> navigateTo(AppScreen.YOUTUBE_CONNECT)
+            JarvisActionType.OPEN_PROJECTS -> navigateTo(AppScreen.PROJECTS)
+            JarvisActionType.OPEN_ADMIN_PANEL -> navigateTo(AppScreen.ADMIN_PANEL)
+            JarvisActionType.OPEN_MEME_SFX -> navigateTo(AppScreen.MEME_LIBRARY)
+            JarvisActionType.GENERATE_AI_IMAGE -> showBanner("Use the AI Image prompt box or tell NEXVORO what image to create!")
+            JarvisActionType.GENERATE_AI_VIDEO -> showBanner("Use the AI Video prompt box or tell NEXVORO what video to create!")
+        }
+    }
+
+    fun setPreferredScheduleHours(hours: Int) {
+        _preferredScheduleHours.value = hours.coerceIn(0, 720)
+    }
+
+    /**
+     * Publishes an approved MP4 to YouTube immediately OR schedules it with a timer (1h, 3h, 6h, 24h, custom).
+     * - If YouTube OAuth is connected: performs real YouTube Data API v3 Resumable Upload with native `publishAt`
+     *   scheduling so YouTube's own servers auto-publish at the exact timer even if the phone is offline.
+     * - If YouTube OAuth is not connected yet: saves a local scheduled publish timer entry in Room DB so the user
+     *   can track the countdown and connect/share with one tap.
+     */
+    fun publishOrScheduleVideoToYouTube(
+        videoFilePath: String,
+        title: String,
+        description: String,
+        delayHours: Int
+    ) {
+        val file = File(videoFilePath)
+        if (!file.exists()) {
+            _youtubeUploadState.value = YouTubeUploadUiState.Error("Exported MP4 file not found on device.")
+            return
+        }
+        val safeTitle = title.trim().ifBlank { "NEXVORO AI Edited Video" }
+        val scheduledEpochMs = if (delayHours > 0) {
+            System.currentTimeMillis() + (delayHours * 3_600_000L)
+        } else {
+            System.currentTimeMillis()
+        }
+        val delayLabel = if (delayHours > 0) "+${delayHours}h Timer" else "Immediate Publish"
+        val token = lastYouTubeBearerToken
+
+        viewModelScope.launch {
+            if (token.isNotBlank() && _youtubeState.value.channel != null) {
+                _youtubeUploadState.value = YouTubeUploadUiState.Uploading(5, "Preparing YouTube Data API v3 upload...")
+                val res = youtubeRepo.uploadVideoResumable(
+                    accessToken = token,
+                    videoFile = file,
+                    title = safeTitle,
+                    description = description.ifBlank { "Edited with NEXVORO AI by PS PARTHIB" },
+                    privacyStatus = "public",
+                    scheduledPublishEpochMs = if (delayHours > 0) scheduledEpochMs else null
+                ) { pct, stage ->
+                    _youtubeUploadState.value = YouTubeUploadUiState.Uploading(pct, stage)
+                }
+
+                res.onSuccess { ytId ->
+                    dao.insertScheduledPublish(
+                        ScheduledPublishEntity(
+                            title = safeTitle,
+                            description = description,
+                            videoFilePath = videoFilePath,
+                            scheduledPublishAtMs = scheduledEpochMs,
+                            delayLabel = delayLabel,
+                            status = if (delayHours > 0) "YOUTUBE_SCHEDULED" else "PUBLISHED_NOW",
+                            youtubeVideoId = ytId
+                        )
+                    )
+                    val msg = if (delayHours > 0) {
+                        "Uploaded & Scheduled on YouTube for +${delayHours}h (Video ID: $ytId). YouTube will auto-publish even if your phone is off!"
+                    } else {
+                        "Published live to YouTube! (Video ID: $ytId)"
+                    }
+                    _youtubeUploadState.value = YouTubeUploadUiState.Success(msg, ytId)
+                    _jarvisSpeakEvent.value = JarvisSpeakEvent(
+                        if (delayHours > 0) "Done Boss. Your video is uploaded and scheduled on YouTube to go public in $delayHours hours."
+                        else "Done Boss. Your approved video is now published to YouTube.",
+                        "en-US"
+                    )
+                    showBanner(msg)
+                }.onFailure { err ->
+                    _youtubeUploadState.value = YouTubeUploadUiState.Error(err.localizedMessage ?: "YouTube upload failed.")
+                }
+            } else {
+                // Save honest local timer schedule when OAuth is not connected yet
+                dao.insertScheduledPublish(
+                    ScheduledPublishEntity(
+                        title = safeTitle,
+                        description = description,
+                        videoFilePath = videoFilePath,
+                        scheduledPublishAtMs = scheduledEpochMs,
+                        delayLabel = delayLabel,
+                        status = "LOCAL_TIMER_READY",
+                        youtubeVideoId = ""
+                    )
+                )
+                val msg = if (delayHours > 0) {
+                    "Saved +${delayHours}h publish timer locally. Connect YouTube OAuth to upload directly to YouTube's auto-publish scheduler, or share to the YouTube app."
+                } else {
+                    "YouTube OAuth not linked yet — saved to publish queue. Tap Share to open directly in YouTube app or connect OAuth."
+                }
+                _youtubeUploadState.value = YouTubeUploadUiState.Success(msg)
+                showBanner(msg)
+            }
+        }
+    }
+
+    fun deleteScheduledPublish(id: Long) {
+        viewModelScope.launch {
+            dao.deleteScheduledPublish(id)
+            showBanner("Removed scheduled publish item.")
+        }
+    }
+
+    fun runJarvisAutoEdit(vibe: String = "Viral YouTube High-Retention + Scene-Matched Web Memes & Filters") {
+        val project = activeProject.value
+        if (project == null || project.primaryVideoUri.isBlank()) {
+            _autoEditState.value = AutoEditUiState.Error("Import a raw unedited video first so NEXVORO can watch scenes, research YouTube trends, and auto-edit it.")
+            showBanner("Import a raw video first!")
+            return
+        }
+        viewModelScope.launch {
+            _autoEditState.value = AutoEditUiState.Running(0.08f, "Stage 1/5: Watching your video scenes & analyzing audio energy...")
+            try {
+                val sampleRes = frameAnalyzer.sampleVideoAndAudio(
+                    uri = Uri.parse(project.primaryVideoUri),
+                    sampleCount = userSettings.value.autoFrameSampleCount.coerceAtMost(8)
+                ) { p, stage ->
+                    _autoEditState.value = AutoEditUiState.Running(0.08f + p * 0.24f, "Stage 1/5: $stage")
+                }
+                val payload = sampleRes.getOrElse { err ->
+                    _autoEditState.value = AutoEditUiState.Error(err.localizedMessage ?: "Video sampling failed.")
+                    return@launch
+                }
+
+                val nicheName = runCatching { GameCategory.valueOf(project.gameCategory).displayName }
+                    .getOrDefault("YouTube Video")
+
+                _autoEditState.value = AutoEditUiState.Running(0.38f, "Stage 2/5: Searching YouTube & web for high-view viral editing styles...")
+                val trendingRefs = viralTrendResearcher.researchYouTubeAndWebTrends(
+                    nicheName = nicheName,
+                    videoTitle = project.title
+                )
+
+                _autoEditState.value = AutoEditUiState.Running(0.58f, "Stage 3/5: NEXVORO Director matching memes, filters & cuts to each scene...")
+                val directive = jarvisEngine.generateAutoEditDirective(
+                    videoTitle = project.title,
+                    nicheName = nicheName,
+                    editVibe = vibe,
+                    language = userSettings.value.preferredLanguage,
+                    payload = payload,
+                    trendingReferences = trendingRefs
+                )
+                payload.frames.forEach { runCatching { it.bitmap.recycle() } }
+
+                _autoEditState.value = AutoEditUiState.Running(0.76f, "Stage 4/5: Downloading royalty-free web meme & filter LUT pack...")
+                val webPack = viralTrendResearcher.downloadWebMemeAndFilterPack(
+                    context = appContext,
+                    memeMood = directive.webMemeMood,
+                    filterName = directive.downloadedFilterName,
+                    colorPreset = directive.colorPreset,
+                    filterDescription = directive.filterReason
+                )
+
+                // Register downloaded web meme in Room DB Meme Library so PS PARTHIB can reuse it anytime
+                if (webPack.memeFilePath != null) {
+                    runCatching {
+                        dao.insertCustomMeme(
+                            CustomMemeAssetEntity(
+                                title = "Web Meme: ${webPack.memeMood.displayLabel}",
+                                category = "WEB_TREND",
+                                assetType = "USER_IMAGE",
+                                uriOrText = webPack.memeFilePath
+                            )
+                        )
+                    }
+                }
+
+                _autoEditState.value = AutoEditUiState.Running(0.90f, "Stage 5/5: Applying scene cuts, downloaded filter, meme & SFX to timeline...")
+
+                // 1. Replace timeline with AI-selected high-energy segments (boring gaps removed!)
+                dao.deleteClipsForProject(project.id)
+                val newClips = directive.keepSegments.mapIndexed { idx, seg ->
+                    TimelineClipEntity(
+                        projectId = project.id,
+                        orderIndex = idx,
+                        sourceUri = project.primaryVideoUri,
+                        label = "NEXVORO • ${seg.label.take(16)}",
+                        originalDurationMs = project.totalDurationMs.coerceAtLeast(seg.endMs),
+                        trimStartMs = seg.startMs,
+                        trimEndMs = seg.endMs
+                    )
+                }
+                dao.insertClips(newClips)
+
+                // 2. Attach original synthesized royalty-free SFX WAV + web meme badge
+                val matchedSfx = BuiltInMemeCatalog.presets.firstOrNull {
+                    it.title.equals(directive.recommendedSfxTitle, ignoreCase = true)
+                } ?: BuiltInMemeCatalog.presets.first()
+                val sfxUri = sfxEngine.exportSfxToWavUri(matchedSfx)
+
+                // 3. Apply downloaded Web Filter Color Grade, Dynamic Zoom, Pacing Speed, Overlay Text & Captions
+                val updatedTotalMs = newClips.sumOf { (it.trimEndMs - it.trimStartMs).coerceAtLeast(0L) }
+                dao.updateProject(
+                    project.copy(
+                        totalDurationMs = updatedTotalMs,
+                        colorPreset = directive.colorPreset.name,
+                        zoomScale = directive.zoomScale,
+                        playbackSpeed = directive.playbackSpeed,
+                        overlayText = directive.overlayText,
+                        captionText = directive.captionText,
+                        appliedMemeLabel = webPack.memeMood.overlayBadge,
+                        appliedSfxId = matchedSfx.id,
+                        bgMusicUri = sfxUri.toString(),
+                        bgMusicLabel = "NEXVORO SFX: ${matchedSfx.title} • LUT: ${directive.downloadedFilterName.take(24)}",
+                        updatedAtMs = System.currentTimeMillis()
+                    )
+                )
+
+                prefsRepo.recordAiUsage()
+                _autoEditState.value = AutoEditUiState.Completed(
+                    summary = directive.summaryForParthib,
+                    viralResearchInsight = directive.viralResearchInsight,
+                    downloadedMemePath = webPack.memeFilePath,
+                    downloadedMemeLabel = webPack.memeMood.displayLabel,
+                    downloadedFilterName = directive.downloadedFilterName,
+                    filterReason = directive.filterReason,
+                    trendingSources = trendingRefs,
+                    scenePlans = directive.scenePlans
+                )
+                _jarvisSpeakEvent.value = JarvisSpeakEvent(
+                    "Viral research and scene auto-edit complete, Parthib. I searched YouTube trends, analyzed your video scenes, downloaded the matching web meme and ${directive.downloadedFilterName} filter, and updated your timeline.",
+                    "en-US"
+                )
+                showBanner("Viral Trend Auto-Edit complete! Web meme & filter applied.")
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e(TAG, "NEXVORO Auto-Edit failed", e)
+                _autoEditState.value = AutoEditUiState.Error(e.localizedMessage ?: "Auto-Edit failed. Check internet.")
+            }
+        }
+    }
+
+    fun runFlopDoctorAudit(
+        videoTitle: String,
+        niche: String,
+        symptoms: String,
+        stats: String,
+        language: CommentaryLanguage
+    ) {
+        viewModelScope.launch {
+            _flopDoctorState.value = AiTextState.Loading
+            try {
+                val res = jarvisEngine.streamFlopDoctorResearch(
+                    videoTitle = videoTitle,
+                    niche = niche,
+                    observedSymptoms = symptoms,
+                    viewsAndCtrInfo = stats,
+                    language = language
+                ) { partial ->
+                    _flopDoctorState.value = AiTextState.Streaming(partial)
+                }
+                _flopDoctorState.value = AiTextState.Success(res)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _flopDoctorState.value = AiTextState.Error(e.localizedMessage ?: "Flop audit failed.")
+            }
+        }
+    }
+
+    fun generateScriptOrDocument(
+        docType: String,
+        topic: String,
+        targetLength: String,
+        language: CommentaryLanguage
+    ) {
+        val niche = activeProject.value?.let {
+            runCatching { GameCategory.valueOf(it.gameCategory).displayName }.getOrDefault("YouTube Creator")
+        } ?: "YouTube Creator"
+        viewModelScope.launch {
+            _scriptDocState.value = AiTextState.Loading
+            try {
+                val full = jarvisEngine.streamScriptOrDocument(
+                    docType = docType,
+                    topic = topic,
+                    niche = niche,
+                    targetDuration = targetLength,
+                    language = language
+                ) { partial ->
+                    _scriptDocState.value = AiTextState.Streaming(partial)
+                }
+                _scriptDocState.value = AiTextState.Success(full)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _scriptDocState.value = AiTextState.Error(e.localizedMessage ?: "Document generation failed.")
+            }
+        }
+    }
+
+    fun saveTextAsDocument(title: String, docType: String, language: String, content: String) {
+        viewModelScope.launch {
+            val docsDir = File(appContext.filesDir, "docs").apply { mkdirs() }
+            val safe = title.replace(Regex("[^a-zA-Z0-9_-]"), "_").take(26).ifBlank { "Nexvoro_Doc" }
+            val file = File(docsDir, "${safe}_${System.currentTimeMillis()}.txt")
+            runCatching { file.writeText(content) }
+            dao.insertDocument(
+                SavedDocumentEntity(
+                    title = title,
+                    docType = docType,
+                    language = language,
+                    content = content,
+                    filePath = file.absolutePath
+                )
+            )
+            showBanner("Saved document \"$title\" to NEXVORO Docs!")
+        }
+    }
+
+    fun deleteSavedDocument(docId: Long, filePath: String) {
+        viewModelScope.launch {
+            if (filePath.isNotBlank()) runCatching { File(filePath).delete() }
+            dao.deleteDocument(docId)
+            showBanner("Document deleted.")
+        }
+    }
+
+    fun refreshActiveYouTubeLiveChat() {
+        val token = lastYouTubeBearerToken
+        if (token.isBlank()) {
+            showBanner("Connect your YouTube channel first to sync active Live Chat.")
+            return
+        }
+        viewModelScope.launch {
+            youtubeRepo.fetchActiveLiveBroadcast(token).onSuccess { (chatId, title) ->
+                val msgs = youtubeRepo.fetchLiveChatMessages(token, chatId).getOrDefault(emptyList())
+                _youtubeState.update {
+                    it.copy(
+                        activeLiveChatId = chatId,
+                        activeLiveTitle = title,
+                        liveChatMessages = msgs
+                    )
+                }
+                showBanner("Synced ${msgs.size} live chat messages from \"$title\".")
+            }.onFailure { err ->
+                showBanner(err.localizedMessage ?: "No active YouTube Live broadcast detected.")
+            }
+        }
+    }
+
+    fun draftLiveChatReply(streamTitle: String, viewerName: String, viewerMsg: String) {
+        if (viewerMsg.isBlank()) {
+            showBanner("Enter or tap a viewer's live comment first.")
+            return
+        }
+        viewModelScope.launch {
+            _liveReplyState.value = AiTextState.Loading
+            try {
+                val res = jarvisEngine.streamLiveChatAssist(
+                    streamTitle = streamTitle,
+                    viewerName = viewerName,
+                    viewerMessage = viewerMsg,
+                    language = userSettings.value.preferredLanguage
+                ) { partial ->
+                    _liveReplyState.value = AiTextState.Streaming(partial)
+                }
+                _liveReplyState.value = AiTextState.Success(res)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _liveReplyState.value = AiTextState.Error(e.localizedMessage ?: "Live reply generation failed.")
+            }
+        }
+    }
+
+    fun approveAndPostLiveChatReply(replyText: String) {
+        val token = lastYouTubeBearerToken
+        val chatId = _youtubeState.value.activeLiveChatId
+        if (token.isBlank() || chatId.isBlank()) {
+            showBanner("No active authorized YouTube Live chat session.")
+            return
+        }
+        viewModelScope.launch {
+            youtubeRepo.postLiveChatReply(token, chatId, replyText).onSuccess {
+                showBanner("Reply posted to YouTube Live Chat!")
+                refreshActiveYouTubeLiveChat()
+            }.onFailure { err ->
+                showBanner("Failed to post live chat message: ${err.localizedMessage}")
+            }
+        }
+    }
+
+    fun setLiveAutoPilotEnabled(enabled: Boolean) {
+        if (enabled && (lastYouTubeBearerToken.isBlank() || _youtubeState.value.activeLiveChatId.isBlank())) {
+            showBanner("Connect YouTube & start an active Live Stream before enabling Live Auto-Reply.")
+            _liveAutoPilotEnabled.value = false
+            return
+        }
+        _liveAutoPilotEnabled.value = enabled
+        showBanner(
+            if (enabled) "Live Chat Auto-Reply ON — NEXVORO will greet & reply to new viewer messages while active."
+            else "Live Chat Auto-Reply STOPPED."
+        )
+    }
+
+    suspend fun pollAndAutoReplyLiveChatOnce() {
+        if (!_liveAutoPilotEnabled.value) return
+        val token = lastYouTubeBearerToken
+        val chatId = _youtubeState.value.activeLiveChatId
+        val streamTitle = _youtubeState.value.activeLiveTitle.ifBlank { "PS PARTHIB Live Stream" }
+        val myChannelName = _youtubeState.value.channel?.title.orEmpty()
+        if (token.isBlank() || chatId.isBlank()) return
+
+        val msgs = youtubeRepo.fetchLiveChatMessages(token, chatId).getOrDefault(emptyList())
+        _youtubeState.update { it.copy(liveChatMessages = msgs) }
+
+        // Find the newest unanswered viewer message (skip own channel messages & already answered IDs)
+        val candidate = msgs.lastOrNull { entry ->
+            entry.id !in autoRepliedLiveIds &&
+                !entry.author.equals(myChannelName, ignoreCase = true)
+        } ?: return
+
+        autoRepliedLiveIds.add(candidate.id)
+        runCatching {
+            val rawDraft = jarvisEngine.streamLiveChatAssist(
+                streamTitle = streamTitle,
+                viewerName = candidate.author,
+                viewerMessage = candidate.message,
+                language = userSettings.value.preferredLanguage
+            ) {}
+            // Pick first clean reply line under 160 chars
+            val cleanReply = rawDraft.lines()
+                .map { it.trim().removePrefix("1)").removePrefix("1.").removePrefix("-").trim().trim('"') }
+                .firstOrNull { it.length in 3..160 }
+                ?: "Hey ${candidate.author}! Welcome to the stream!"
+            youtubeRepo.postLiveChatReply(token, chatId, cleanReply)
+        }
     }
 }
