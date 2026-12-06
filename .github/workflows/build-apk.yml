@@ -85,9 +85,9 @@ jobs:
         run: |
           if [ -f ./gradlew ]; then
             chmod +x gradlew
-            ./gradlew :app:assembleDebug --no-daemon --no-configuration-cache --no-build-cache
+            ./gradlew :app:assembleDebug --no-daemon --no-configuration-cache --no-build-cache --stacktrace
           else
-            gradle :app:assembleDebug --no-daemon --no-configuration-cache --no-build-cache
+            gradle :app:assembleDebug --no-daemon --no-configuration-cache --no-build-cache --stacktrace
           fi
 
       - name: Rename ready-to-install APK

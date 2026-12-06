@@ -9,7 +9,6 @@ import androidx.credentials.ClearCredentialStateRequest
 import androidx.credentials.CredentialManager
 import androidx.credentials.CustomCredential
 import androidx.credentials.GetCredentialRequest
-import com.example.R
 import com.google.android.gms.auth.api.identity.AuthorizationRequest
 import com.google.android.gms.auth.api.identity.Identity
 import com.google.android.gms.common.api.Scope
@@ -58,7 +57,10 @@ class GoogleYouTubeAuthManager(private val context: Context) {
         var signedInAccount: VerifiedGoogleAccount? = null
 
         // 1. Optional Credential Manager account picker so user selects which Google/YouTube account to use
-        val webClientId = runCatching { context.getString(R.string.default_web_client_id) }.getOrNull()
+        val webClientId = runCatching {
+            val resId = context.resources.getIdentifier("default_web_client_id", "string", context.packageName)
+            if (resId != 0) context.getString(resId) else null
+        }.getOrNull()
         if (!webClientId.isNullOrBlank()) {
             runCatching {
                 val credentialManager = CredentialManager.create(activity)
