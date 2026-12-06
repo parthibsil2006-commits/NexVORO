@@ -25,6 +25,8 @@ jobs:
 
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.3.1'
 
       - name: Accept Android SDK licenses
         run: |
@@ -83,12 +85,12 @@ jobs:
 
       - name: Build Nexvoro AI APK
         run: |
-          if [ -f ./gradlew ]; then
-            chmod +x gradlew
-            ./gradlew :app:assembleDebug --no-daemon --no-configuration-cache --no-build-cache --stacktrace
-          else
-            gradle :app:assembleDebug --no-daemon --no-configuration-cache --no-build-cache --stacktrace
-          fi
+          gradle :app:assembleDebug \
+            --no-daemon \
+            --no-configuration-cache \
+            --no-build-cache \
+            --stacktrace \
+            -Dorg.gradle.jvmargs="-Xmx4g -XX:MaxMetaspaceSize=1536m -Dfile.encoding=UTF-8"
 
       - name: Rename ready-to-install APK
         run: cp app/build/outputs/apk/debug/app-debug.apk NexvoroAI.apk
@@ -111,6 +113,7 @@ jobs:
             gh release edit latest-apk --latest --title "$RELEASE_TITLE" --notes "$RELEASE_NOTES"
           else
             gh release create latest-apk NexvoroAI.apk \
+              --target "${{ github.sha }}" \
               --latest \
               --title "$RELEASE_TITLE" \
               --notes "$RELEASE_NOTES"
