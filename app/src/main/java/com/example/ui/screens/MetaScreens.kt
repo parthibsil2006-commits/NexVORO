@@ -31,6 +31,9 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -42,6 +45,7 @@ import com.example.data.media.formatFileSize
 import com.example.ui.NexvoroViewModel
 import com.example.ui.components.CyberBadgePill
 import com.example.ui.components.CyberGlassCard
+import com.example.ui.components.CyberPrimaryButton
 import com.example.ui.components.NexvoroTopBar
 import com.example.ui.theme.CyberAmber
 import com.example.ui.theme.ElectricCyan
@@ -263,6 +267,72 @@ fun SettingsScreen(
             }
 
             item {
+                var newPin by remember { mutableStateOf("") }
+                CyberGlassCard(highlighted = settings.appLockEnabled) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Filled.Security, contentDescription = null, tint = ElectricCyan)
+                        Spacer(Modifier.width(8.dp))
+                        Text("Safety PIN & Fingerprint Lock", style = MaterialTheme.typography.titleMedium, color = TextPrimary)
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        if (settings.appLockEnabled) {
+                            "App Lock is ON — Nexvoro AI requires your private PIN or phone fingerprint / screen lock on open."
+                        } else {
+                            "Protect your private memories, chats, and phone commands with a 4–6 digit PIN + phone fingerprint lock."
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TextSecondary
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    if (settings.appLockEnabled) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedButton(
+                                onClick = { viewModel.lockAppNow() },
+                                modifier = Modifier.weight(1f).testTag("settings_lock_now_btn")
+                            ) {
+                                Text("Lock Now", color = ElectricCyan)
+                            }
+                            OutlinedButton(
+                                onClick = { viewModel.disableAppLock() },
+                                modifier = Modifier.weight(1f).testTag("settings_disable_lock_btn")
+                            ) {
+                                Text("Disable Lock", color = com.example.ui.theme.AlertCrimson)
+                            }
+                        }
+                    } else {
+                        androidx.compose.material3.OutlinedTextField(
+                            value = newPin,
+                            onValueChange = { raw -> newPin = raw.filter { it.isDigit() }.take(6) },
+                            placeholder = { Text("Enter 4-6 digit PIN") },
+                            singleLine = true,
+                            visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                            keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                                keyboardType = androidx.compose.ui.text.input.KeyboardType.NumberPassword
+                            ),
+                            modifier = Modifier.fillMaxWidth().testTag("settings_set_pin_input")
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        CyberPrimaryButton(
+                            text = "Enable PIN + Fingerprint Lock",
+                            testTag = "settings_enable_lock_btn",
+                            onClick = {
+                                viewModel.enableAppLock(newPin, useDeviceCredential = true)
+                                if (newPin.length >= 4) newPin = ""
+                            }
+                        )
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    OutlinedButton(
+                        onClick = { viewModel.clearAllPrivateMemoryAndChats() },
+                        modifier = Modifier.fillMaxWidth().testTag("settings_clear_private_data_btn")
+                    ) {
+                        Text("Clear Private Memory & Chat History", color = com.example.ui.theme.AlertCrimson)
+                    }
+                }
+            }
+
+            item {
                 CyberGlassCard {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Filled.Security, contentDescription = null, tint = NeonEmerald)
@@ -272,9 +342,8 @@ fun SettingsScreen(
                     Spacer(Modifier.height(6.dp))
                     Text(
                         "• Zero broad storage permissions: Uses Android Photo Picker & SAF so NEXVORO only reads files you explicitly pick.\n" +
-                            "• On-device editing stays completely on your phone.\n" +
-                            "• Online Gemini AI (via Firebase AI Logic + App Check) is called ONLY when you press Analyze, Commentary, Meme Suggest, SEO, or Growth Advice.\n" +
-                            "• Private videos are never uploaded without your explicit confirmation.",
+                            "• Memories & chat logs stay private on your phone in local Room storage.\n" +
+                            "• Sensitive phone actions (calls, messages, emails, public uploads, deletes) always ask your confirmation first.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = TextSecondary
                     )

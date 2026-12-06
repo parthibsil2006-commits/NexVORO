@@ -20,34 +20,29 @@ sealed class WakeWordResult {
 }
 
 /**
- * Strict NEXVORO wake-word & identity filter.
- * - Responds when called "NEXVORO" (including Bengali & phonetic speech-to-text variants).
- * - NEVER responds if addressed as "Jarvis", "Siri", "Alexa", "Google", or "ChatGPT".
- * - In Wake-Word Only mode, ignores casual chatter or "Hi" without calling "NEXVORO".
+ * Strict Nexvoro AI wake-word & identity filter.
+ * - Wakes cleanly on "Hey Nexvoro" / "Nexvoro" (including Bengali & phonetic variants).
+ * - Ignores other assistant wake words (Siri, Alexa, Google) and background chatter when wake-word mode is enabled.
  */
 object NexvoroWakeWordFilter {
 
     private val nexvoroVariants = listOf(
+        "hey nexvoro", "hey nexboro", "hey nex voro", "hey next voro", "hey next boro",
         "nexvoro", "nexboro", "nex voro", "nex boro", "next voro", "next boro",
         "nextvoro", "nextboro", "nix boro", "nixboro", "niks boro", "niksboro",
         "nexforo", "nex foro", "next foro", "nexvaro", "nex baro", "nexbaro",
-        "নেক্সবোরো", "নেক্সভোরো", "নেক্স ভোরো", "নেক্স বরো", "নেক্স বড়",
-        "নিক্স বড়", "নিক্সবোরো", "নিক্স ভোরো", "নেক্সফোরো", "নেক্সবারো"
+        "হে নেক্সবোরো", "হে নেক্সভোরো", "নেক্সবোরো", "নেক্সভোরো", "নেক্স ভোরো",
+        "নেক্স বরো", "নেক্স বড়", "নিক্স বড়", "নিক্সবোরো", "নিক্স ভোরো", "নেক্সফোরো", "নেক্সবারো"
     )
 
     private val rejectedAssistantNames = listOf(
-        "jarvis" to "Jarvis",
-        "জার্ভিস" to "Jarvis",
-        "জারভিস" to "Jarvis",
-        "charvis" to "Jarvis",
-        "service" to "", // avoid false positive on normal word "service"
         "siri" to "Siri",
         "সিরি" to "Siri",
         "alexa" to "Alexa",
         "আলেক্সা" to "Alexa",
         "ok google" to "Google",
         "hey google" to "Google"
-    ).filter { it.second.isNotEmpty() }
+    )
 
     private val bengaliScriptRegex = Regex("[\\u0980-\\u09FF]")
 
@@ -63,7 +58,6 @@ object NexvoroWakeWordFilter {
             lower.contains(variant)
         }
 
-        // Reject if addressed as Jarvis (or another rival AI) without calling NEXVORO
         if (matchedWakeVariant == null) {
             val rival = rejectedAssistantNames.firstOrNull { (token, _) ->
                 lower.contains(token)
@@ -77,7 +71,7 @@ object NexvoroWakeWordFilter {
             return WakeWordResult.Accepted(cleanedCommand = trimmed, wakeWordDetected = false)
         }
 
-        // Strip leading greeting + wake-word cleanly while preserving the actual question/command
+        // Strip leading wake-word cleanly while preserving the actual command
         var cleaned = trimmed
         val wakeIdx = lower.indexOf(matchedWakeVariant)
         if (wakeIdx in 0..16) {
@@ -87,11 +81,10 @@ object NexvoroWakeWordFilter {
             cleaned = if (afterWake.length >= 2) {
                 afterWake
             } else {
-                // User just called "Nexvoro" / "Hey Nexvoro"
                 if (bengaliScriptRegex.containsMatchIn(trimmed)) {
-                    "নেক্সবোরো, আমি তোমাকে ডাকছি। বলো শুনছো?"
+                    "নেক্সবোরো, শুনছো?"
                 } else {
-                    "Hey Nexvoro, are you listening?"
+                    "Hey Nexvoro, ready for my next command?"
                 }
             }
         }
@@ -100,13 +93,12 @@ object NexvoroWakeWordFilter {
 }
 
 /**
- * Headless, zero-popup inline Android SpeechRecognizer controller.
- * Never opens the blocking Google Search mic sheet in front of the user's screen;
- * instead runs cleanly in the background of the active screen and streams live audio RMS
- * levels (0f..1f) for silky-smooth 60fps custom waveform animations.
+ * Headless, zero-popup inline Android SpeechRecognizer controller with instant barge-in support
+ * (calling onSpeechBargeIn immediately interrupts active TTS when the owner starts speaking).
  */
 class NexvoroInlineSpeechController(
     private val context: Context,
+    private val onSpeechBargeIn: () -> Unit = {},
     private val onFinalTranscript: (String) -> Unit
 ) {
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -124,7 +116,7 @@ class NexvoroInlineSpeechController(
     private val _partialText = MutableStateFlow("")
     val partialText: StateFlow<String> = _partialText.asStateFlow()
 
-    private val _statusMessage = MutableStateFlow("Tap mic to activate background listening")
+    private val _statusMessage = MutableStateFlow("Tap mic — say \"Hey Nexvoro\"")
     val statusMessage: StateFlow<String> = _statusMessage.asStateFlow()
 
     private val restartRunnable = Runnable {
@@ -138,6 +130,7 @@ class NexvoroInlineSpeechController(
     }.getOrDefault(false)
 
     fun startListening(localeTag: String, continuous: Boolean) {
+        onSpeechBargeIn()
         activeLocaleTag = localeTag.ifBlank { "en-US" }
         continuousMode = continuous
         isPausedForTtsOrAi = false
@@ -176,7 +169,7 @@ class NexvoroInlineSpeechController(
             _isListening.value = false
             _audioLevel.value = 0f
             _partialText.value = ""
-            _statusMessage.value = "Mic off — tap to listen silently in background"
+            _statusMessage.value = "Mic off — tap to interrupt or speak"
         }
     }
 
@@ -199,15 +192,15 @@ class NexvoroInlineSpeechController(
                 setRecognitionListener(object : RecognitionListener {
                     override fun onReadyForSpeech(params: Bundle?) {
                         _isListening.value = true
-                        _statusMessage.value = "Listening silently in background — say \"Nexvoro\""
+                        _statusMessage.value = "Listening — say \"Hey Nexvoro\""
                     }
 
                     override fun onBeginningOfSpeech() {
                         _isListening.value = true
+                        onSpeechBargeIn()
                     }
 
                     override fun onRmsChanged(rmsdB: Float) {
-                        // Smoothly map Android RMS (-2..10 dB) into 0f..1f for lag-free wave drawing
                         val normalized = ((rmsdB + 2f) / 12f).coerceIn(0f, 1f)
                         _audioLevel.value = normalized
                     }
@@ -226,15 +219,15 @@ class NexvoroInlineSpeechController(
                             SpeechRecognizer.ERROR_NO_MATCH,
                             SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> {
                                 if (continuousMode && !isPausedForTtsOrAi) {
-                                    _statusMessage.value = "Waiting for \"Nexvoro\"..."
+                                    _statusMessage.value = "Waiting for \"Hey Nexvoro\"..."
                                     scheduleRestart(350L)
                                 } else {
-                                    _statusMessage.value = "Didn't catch that — tap mic to listen"
+                                    _statusMessage.value = "Didn't catch that — tap mic to speak"
                                 }
                             }
                             SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> {
                                 continuousMode = false
-                                _statusMessage.value = "Microphone permission required for silent inline mic."
+                                _statusMessage.value = "Microphone permission required."
                             }
                             SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> {
                                 if (continuousMode && !isPausedForTtsOrAi) {
@@ -307,7 +300,7 @@ class NexvoroInlineSpeechController(
             _isListening.value = true
         }.onFailure {
             _isListening.value = false
-            _statusMessage.value = "Unable to start background mic: ${it.localizedMessage}"
+            _statusMessage.value = "Unable to start inline mic: ${it.localizedMessage}"
         }
     }
 

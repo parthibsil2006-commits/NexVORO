@@ -311,7 +311,7 @@ fun NexvoroBottomNavBar(
     val tabs = listOf(
         TabItem(AppScreen.HOME, stringResource(R.string.nav_home), Icons.Filled.Home, Icons.Outlined.Home, "nav_home"),
         TabItem(AppScreen.EDITING_STUDIO, stringResource(R.string.nav_studio), Icons.Filled.MovieCreation, Icons.Outlined.MovieCreation, "nav_studio"),
-        TabItem(AppScreen.JARVIS_HUB, stringResource(R.string.nav_ai_lab), Icons.Filled.AutoAwesome, Icons.Outlined.AutoAwesome, "nav_ai_lab"),
+        TabItem(AppScreen.NEXVORO_HUB, stringResource(R.string.nav_ai_lab), Icons.Filled.AutoAwesome, Icons.Outlined.AutoAwesome, "nav_ai_lab"),
         TabItem(AppScreen.YOUTUBE_CONNECT, stringResource(R.string.nav_youtube), Icons.Filled.PlayCircle, Icons.Outlined.PlayCircle, "nav_youtube"),
         TabItem(AppScreen.PROJECTS, stringResource(R.string.nav_projects), Icons.Filled.Folder, Icons.Outlined.Folder, "nav_projects")
     )
@@ -319,7 +319,7 @@ fun NexvoroBottomNavBar(
     val activeRoot = when (currentScreen) {
         AppScreen.HOME, AppScreen.IMPORT_GAMEPLAY, AppScreen.SUBSCRIPTION, AppScreen.SETTINGS, AppScreen.HELP_SUPPORT, AppScreen.ADMIN_PANEL -> AppScreen.HOME
         AppScreen.EDITING_STUDIO, AppScreen.SHORTS_GENERATOR, AppScreen.THUMBNAIL_STUDIO, AppScreen.MEME_LIBRARY -> AppScreen.EDITING_STUDIO
-        AppScreen.JARVIS_HUB, AppScreen.VOICE_STUDIO, AppScreen.VIDEO_ANALYSIS, AppScreen.SEO_ASSISTANT, AppScreen.FLOP_DOCTOR, AppScreen.SCRIPT_DOCS -> AppScreen.JARVIS_HUB
+        AppScreen.NEXVORO_HUB, AppScreen.VOICE_STUDIO, AppScreen.VIDEO_ANALYSIS, AppScreen.SEO_ASSISTANT, AppScreen.FLOP_DOCTOR, AppScreen.SCRIPT_DOCS -> AppScreen.NEXVORO_HUB
         AppScreen.YOUTUBE_CONNECT, AppScreen.CHANNEL_DASHBOARD, AppScreen.ANALYTICS, AppScreen.LIVE_COPILOT -> AppScreen.YOUTUBE_CONNECT
         AppScreen.PROJECTS, AppScreen.EXPORT_CENTER -> AppScreen.PROJECTS
         else -> AppScreen.HOME

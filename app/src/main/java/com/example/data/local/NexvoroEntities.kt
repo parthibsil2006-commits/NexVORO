@@ -189,3 +189,12 @@ data class NexvoroChatLogEntity(
     val createdAtMs: Long = System.currentTimeMillis()
 )
 
+@Entity(tableName = "nexvoro_memories")
+data class NexvoroMemoryEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val memoryKey: String,
+    val category: String = "Preference", // Identity, Preference, Routine, Note
+    val memoryValue: String,
+    val updatedAtMs: Long = System.currentTimeMillis()
+)
+

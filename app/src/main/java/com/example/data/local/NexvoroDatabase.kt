@@ -15,9 +15,10 @@ import androidx.room.RoomDatabase
         SavedDocumentEntity::class,
         ScheduledPublishEntity::class,
         NexvoroChatSessionEntity::class,
-        NexvoroChatLogEntity::class
+        NexvoroChatLogEntity::class,
+        NexvoroMemoryEntity::class
     ],
-    version = 4,
+    version = 5,
     exportSchema = false
 )
 abstract class NexvoroDatabase : RoomDatabase() {

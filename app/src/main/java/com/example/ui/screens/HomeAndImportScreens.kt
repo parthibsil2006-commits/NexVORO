@@ -211,7 +211,7 @@ fun HomeDashboardScreen(
                                 CyberPrimaryButton(
                                     text = "NEXVORO Live",
                                     icon = Icons.Filled.GraphicEq,
-                                    testTag = "home_open_jarvis_button",
+                                    testTag = "home_open_nexvoro_button",
                                     modifier = Modifier.weight(1f),
                                     onClick = { viewModel.navigateTo(AppScreen.VOICE_STUDIO) }
                                 )
@@ -364,9 +364,9 @@ fun HomeDashboardScreen(
                             subtitle = "Code, AI Image/Video & Web",
                             icon = Icons.Filled.Psychology,
                             accent = ElectricCyan,
-                            onClick = { viewModel.navigateTo(AppScreen.JARVIS_HUB) },
+                            onClick = { viewModel.navigateTo(AppScreen.NEXVORO_HUB) },
                             modifier = Modifier.weight(1f),
-                            testTag = "tile_jarvis_hub"
+                            testTag = "tile_nexvoro_hub"
                         )
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -730,12 +730,12 @@ fun ImportGameplayScreen(
                             text = "Import & Run NEXVORO Auto-Edit",
                             icon = Icons.Filled.AutoFixHigh,
                             enabled = info.canProcessSafely,
-                            testTag = "import_jarvis_auto_edit_button",
+                            testTag = "import_nexvoro_auto_edit_button",
                             onClick = {
                                 viewModel.createProjectFromImport(
                                     title = projectTitle.ifBlank { info.displayName.substringBeforeLast('.') },
                                     gameCategory = selectedGame,
-                                    autoRunJarvisEdit = true
+                                    autoRunNexvoroEdit = true
                                 )
                             }
                         )
@@ -745,7 +745,7 @@ fun ImportGameplayScreen(
                                 viewModel.createProjectFromImport(
                                     title = projectTitle.ifBlank { info.displayName.substringBeforeLast('.') },
                                     gameCategory = selectedGame,
-                                    autoRunJarvisEdit = false
+                                    autoRunNexvoroEdit = false
                                 )
                             },
                             enabled = info.canProcessSafely,

@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import android.util.Log
 import com.example.data.local.ColorGradePreset
 import com.example.data.local.CommentaryLanguage
+import com.example.data.local.NexvoroMemoryEntity
 import com.example.data.media.OnDeviceAnalysisPayload
 import com.example.data.media.TrendingVideoReference
 import com.example.data.media.WebMemeMood
@@ -34,13 +35,13 @@ import org.json.JSONObject
 import java.net.URLEncoder
 import java.util.concurrent.TimeUnit
 
-private const val NEXVORO_TAG = "NexvoroAiEngine"
+private const val NEXVORO_TAG = "NexvoroAssistantEngine"
 private const val PRIMARY_MODEL = "gemini-4-hydrogen"
 private const val FALLBACK_MODEL = "gemini-3.5-flash-lite"
 private const val PRIMARY_TIMEOUT_MS = 25_000L
 private const val FALLBACK_TIMEOUT_MS = 35_000L
 
-enum class JarvisActionType(val label: String) {
+enum class NexvoroActionType(val label: String, val isSensitive: Boolean = false) {
     NONE("Advisory Reply"),
     AUTO_EDIT_VIDEO("Execute AI Auto-Edit"),
     OPEN_STUDIO("Open Video Editor"),
@@ -51,14 +52,24 @@ enum class JarvisActionType(val label: String) {
     OPEN_THUMBNAIL("Open Thumbnail Studio"),
     OPEN_SEO("Open SEO & Commentary"),
     EXPORT_MP4("Start MP4 Export"),
-    REVIEW_AND_SCHEDULE("Review & Schedule YouTube Post"),
-    OPEN_VOICE_LIVE("Open NEXVORO Live Voice & Screen Fix"),
+    REVIEW_AND_SCHEDULE("Review & Schedule YouTube Post", isSensitive = true),
+    OPEN_VOICE_LIVE("Open Nexvoro Live Voice"),
     OPEN_YOUTUBE_STUDIO("Open YouTube Connect & Studio"),
     OPEN_PROJECTS("Open Projects & Exports"),
-    OPEN_ADMIN_PANEL("Open Founder Admin & 18+ Gate"),
+    OPEN_ADMIN_PANEL("Open Founder Admin & Age Gate"),
     OPEN_MEME_SFX("Open Meme & SFX Lab"),
     GENERATE_AI_IMAGE("Generate AI Image"),
-    GENERATE_AI_VIDEO("Generate AI Video MP4")
+    GENERATE_AI_VIDEO("Generate AI Video MP4"),
+    // Phone commands (safe immediate actions)
+    OPEN_APP("Open App"),
+    SET_ALARM("Set Alarm"),
+    SET_TIMER("Start Timer"),
+    ADD_CALENDAR_EVENT("Add Calendar Event"),
+    // Sensitive / irreversible actions (ALWAYS require 1 quick confirmation first!)
+    CALL_CONTACT("Place Call", isSensitive = true),
+    SEND_MESSAGE("Send Message", isSensitive = true),
+    SEND_EMAIL("Send Email", isSensitive = true),
+    DELETE_DATA("Delete Data", isSensitive = true)
 }
 
 data class WebSourceLink(
@@ -67,11 +78,11 @@ data class WebSourceLink(
     val url: String
 )
 
-data class JarvisMessage(
+data class NexvoroMessage(
     val id: Long = System.nanoTime(),
     val isUser: Boolean,
     val text: String,
-    val action: JarvisActionType = JarvisActionType.NONE,
+    val action: NexvoroActionType = NexvoroActionType.NONE,
     val actionNote: String = "",
     val voiceLocaleTag: String = "en-US",
     val attachmentBadge: String = "",
@@ -79,19 +90,58 @@ data class JarvisMessage(
     val suggestedScheduleHours: Int = 0,
     val followUpSuggestions: List<String> = emptyList(),
     val generatedImagePath: String? = null,
-    val generatedVideoPath: String? = null
+    val generatedVideoPath: String? = null,
+    val activeSkillNames: List<String> = emptyList()
 )
 
-data class JarvisCommandResult(
+data class NexvoroMemoryCapture(
+    val key: String,
+    val category: String,
+    val value: String
+)
+
+data class NexvoroPhonePayload(
+    val target: String = "",
+    val detail: String = "",
+    val hour: Int = -1,
+    val minute: Int = 0,
+    val durationSeconds: Int = 0
+)
+
+data class NexvoroCommandResult(
     val replyText: String,
     val speakText: String,
     val voiceLocaleTag: String,
-    val action: JarvisActionType,
+    val action: NexvoroActionType,
     val actionSummary: String,
     val suggestedScheduleHours: Int = 0,
     val webSources: List<WebSourceLink> = emptyList(),
     val followUpSuggestions: List<String> = emptyList(),
-    val mediaPrompt: String = ""
+    val mediaPrompt: String = "",
+    val activeSkillNames: List<String> = emptyList(),
+    val memoryCapture: NexvoroMemoryCapture? = null,
+    val phonePayload: NexvoroPhonePayload = NexvoroPhonePayload(),
+    val requiresConfirmation: Boolean = false
+)
+
+enum class AgentStepStatus {
+    PENDING, RUNNING, AWAITING_CONFIRMATION, COMPLETED, SKIPPED, FAILED
+}
+
+data class NexvoroAgentStep(
+    val index: Int,
+    val title: String,
+    val instruction: String,
+    val actionType: NexvoroActionType,
+    val requiresConfirmation: Boolean,
+    val status: AgentStepStatus = AgentStepStatus.PENDING,
+    val resultSummary: String = ""
+)
+
+data class NexvoroAgentPlan(
+    val goal: String,
+    val summary: String,
+    val steps: List<NexvoroAgentStep>
 )
 
 data class TranslationResult(
@@ -132,7 +182,7 @@ data class AutoEditDirective(
     val scenePlans: List<SceneEditPlan>
 )
 
-data class JarvisAttachment(
+data class NexvoroAttachment(
     val displayName: String,
     val mimeType: String,
     val bitmap: Bitmap? = null,
@@ -140,7 +190,7 @@ data class JarvisAttachment(
     val extractedText: String? = null
 )
 
-class NexvoroJarvisEngine {
+class NexvoroAssistantEngine {
 
     private val webClient: OkHttpClient = OkHttpClient.Builder()
         .connectTimeout(8, TimeUnit.SECONDS)
@@ -157,6 +207,7 @@ class NexvoroJarvisEngine {
     private val rssTitleRegex = Regex("<title>(?:<!\\[CDATA\\[)?(.*?)(?:\\]\\]>)?</title>", RegexOption.DOT_MATCHES_ALL)
     private val rssLinkRegex = Regex("<link>(.*?)</link>", RegexOption.DOT_MATCHES_ALL)
     private val rssPubDateRegex = Regex("<pubDate>(.*?)</pubDate>", RegexOption.DOT_MATCHES_ALL)
+    private val weatherSignalRegex = Regex("\\b(weather|temperature|forecast|rain|humidity|climate|আবহাওয়া|বৃষ্টি|তাপমাত্রা)\\b", RegexOption.IGNORE_CASE)
 
     private fun isTransient(e: Exception): Boolean {
         if (e is RequestTimeoutException || e is QuotaExceededException) return true
@@ -187,14 +238,58 @@ class NexvoroJarvisEngine {
         return withTimeout(FALLBACK_TIMEOUT_MS) { block(fallback) }
     }
 
-    // Real, free, zero-API-key live web & breaking news lookup (Google News RSS + DuckDuckGo + Wikipedia)
+    // Real, free, zero-API-key live weather + breaking news + web search (wttr.in + Google News RSS + DuckDuckGo + Wikipedia)
     suspend fun fetchLiveWebContext(query: String): List<WebSourceLink> = withContext(Dispatchers.IO) {
         val clean = query.trim().take(120)
         if (clean.length < 2) return@withContext emptyList()
         val encoded = URLEncoder.encode(clean, "UTF-8")
         val results = mutableListOf<WebSourceLink>()
 
-        // 1. Live Google News RSS search for fresh breaking news, gaming updates, and trending topics
+        // 0. Live Weather Lookup (wttr.in JSON API, zero key) when weather/forecast is asked
+        if (weatherSignalRegex.containsMatchIn(clean)) {
+            runCatching {
+                val cityCandidate = clean
+                    .replace(Regex("(?i)\\b(what|is|the|today|now|current|check|tell|me|weather|temperature|forecast|rain|in|of|at|for|আবহাওয়া|কেমন|আজকের)\\b"), " ")
+                    .replace(Regex("[?!.,]"), " ")
+                    .trim()
+                    .replace(Regex("\\s+"), " ")
+                val cityPath = if (cityCandidate.length in 2..36) URLEncoder.encode(cityCandidate, "UTF-8") else ""
+                val weatherUrl = "https://wttr.in/$cityPath?format=j1"
+                val req = Request.Builder()
+                    .url(weatherUrl)
+                    .header("User-Agent", "NexvoroAI/2.0 (Android)")
+                    .build()
+                webClient.newCall(req).execute().use { resp ->
+                    if (resp.isSuccessful) {
+                        val body = resp.body?.string().orEmpty()
+                        if (body.startsWith("{")) {
+                            val json = JSONObject(body)
+                            val current = json.optJSONArray("current_condition")?.optJSONObject(0)
+                            val area = json.optJSONArray("nearest_area")?.optJSONObject(0)
+                            val areaName = area?.optJSONArray("areaName")?.optJSONObject(0)?.optString("value").orEmpty()
+                                .ifBlank { cityCandidate.ifBlank { "Current Location" } }
+                            if (current != null) {
+                                val tempC = current.optString("temp_C", "?")
+                                val feelsC = current.optString("FeelsLikeC", tempC)
+                                val humidity = current.optString("humidity", "?")
+                                val windKmph = current.optString("windspeedKmph", "?")
+                                val desc = current.optJSONArray("weatherDesc")?.optJSONObject(0)?.optString("value").orEmpty()
+                                val snippet = "Live Weather in $areaName: ${tempC}°C (feels like ${feelsC}°C), $desc, Humidity $humidity%, Wind $windKmph km/h."
+                                results.add(
+                                    WebSourceLink(
+                                        title = "Live Weather — $areaName",
+                                        snippet = snippet,
+                                        url = "https://wttr.in/$cityPath"
+                                    )
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // 1. Live Google News RSS search for fresh breaking news & trending topics
         runCatching {
             val req = Request.Builder()
                 .url("https://news.google.com/rss/search?q=$encoded&hl=en-IN&gl=IN&ceid=IN:en")
@@ -266,7 +361,7 @@ class NexvoroJarvisEngine {
             }
         }
 
-        // 3. Wikipedia OpenSearch REST API for broad world facts
+        // 3. Wikipedia OpenSearch REST API
         runCatching {
             val req = Request.Builder()
                 .url("https://en.wikipedia.org/w/api.php?action=opensearch&search=$encoded&limit=3&namespace=0&format=json")
@@ -298,32 +393,45 @@ class NexvoroJarvisEngine {
         results.take(5)
     }
 
-    // 1. NEXVORO Universal Multilingual Command & Assistant Schema
+    // 1. Nexvoro AI Universal Command, Memory & Phone Control Schema
     private val nexvoroSchema = Schema.obj(
         properties = mapOf(
             "replyText" to Schema.string(
-                "Comprehensive, intelligent, direct NEXVORO AI response for PS PARTHIB. NEVER refer to yourself as JARVIS; your name is exclusively NEXVORO. Default to English unless the user wrote/spoke in another language or explicitly asked for another language (Bengali, Hindi, Hinglish, Spanish, Arabic, French, Japanese, etc.)."
+                "Direct, confident, sharp Nexvoro AI response for PS PARTHIB. Short and easy to read unless detailed code, OCR, or research is requested. Your name is exclusively Nexvoro AI."
             ),
             "speakText" to Schema.string(
-                "Natural, conversational 1-3 sentence spoken voice reply in the EXACT same language as replyText, optimized for Android Text-to-Speech."
+                "Short, confident, natural 1-2 sentence spoken confirmation in the exact same language as replyText (e.g. 'Done.', 'Opening YouTube now.', 'Setting alarm for 7:00 AM.'). Never read raw code aloud."
             ),
             "voiceLocaleTag" to Schema.string(
-                "BCP-47 locale tag matching speakText language, e.g. 'en-US', 'bn-IN', 'hi-IN', 'es-ES', 'ar-SA', 'fr-FR', 'de-DE', 'ja-JP', 'ko-KR', 'pt-BR', 'ta-IN', 'ur-PK'."
+                "BCP-47 locale tag matching speakText language, e.g. 'en-US', 'bn-IN', 'hi-IN', 'es-ES', 'ar-SA', 'fr-FR', 'de-DE', 'ja-JP'."
             ),
             "action" to Schema.enumeration(
-                JarvisActionType.entries.map { it.name },
-                "Executable app action to offer PS PARTHIB if he asked for a video, YouTube, script, or scheduling task; otherwise NONE."
+                NexvoroActionType.entries.map { it.name },
+                "Executable app or phone command to execute immediately (or confirm first if sensitive); otherwise NONE."
             ),
-            "actionSummary" to Schema.string("Short English UI button label explaining the action, e.g. 'Run AI Auto-Edit' or 'Schedule Post in 24h'."),
-            "suggestedScheduleHours" to Schema.integer(
-                "If the user asked to schedule a YouTube post after a specific number of hours (e.g. 1, 3, 6, 24), set that integer; otherwise 0."
+            "actionSummary" to Schema.string("Short label describing the action, e.g. 'Open YouTube', 'Set Alarm 07:00', or 'Confirm Call'."),
+            "requiresConfirmation" to Schema.boolean(
+                "Set true ONLY before a sensitive or irreversible action: sending a message/email, placing a call, posting/uploading publicly, deleting data, or spending money. Otherwise false."
             ),
+            "phoneCommandTarget" to Schema.string(
+                "For OPEN_APP: app name (e.g. 'YouTube', 'WhatsApp', 'Settings'). For CALL_CONTACT/SEND_MESSAGE/SEND_EMAIL: recipient phone/email/name. For ADD_CALENDAR_EVENT: event title. Otherwise empty."
+            ),
+            "phoneCommandDetail" to Schema.string(
+                "For SET_ALARM/SET_TIMER: label. For SEND_MESSAGE/SEND_EMAIL/ADD_CALENDAR_EVENT: message body or description. Otherwise empty."
+            ),
+            "phoneCommandHour" to Schema.integer("For SET_ALARM: 24-hour value 0..23; otherwise -1."),
+            "phoneCommandMinute" to Schema.integer("For SET_ALARM: minute value 0..59; otherwise 0."),
+            "phoneCommandDurationSeconds" to Schema.integer("For SET_TIMER: total seconds (e.g. 5 min = 300). For ADD_CALENDAR_EVENT: minutes from now. Otherwise 0."),
+            "memoryKey" to Schema.string("If the owner shares their name, preference, daily routine, or asks to remember a fact, set a short key like 'owner_name', 'wake_routine', or 'favorite_game'; otherwise empty string."),
+            "memoryCategory" to Schema.string("One of 'Identity', 'Preference', 'Routine', or 'Note' when memoryKey is non-empty; otherwise empty string."),
+            "memoryValue" to Schema.string("Concise fact value to save in Room Memory when memoryKey is non-empty; otherwise empty string."),
+            "suggestedScheduleHours" to Schema.integer("If scheduling a YouTube post after N hours, set N; otherwise 0."),
             "followUpSuggestions" to Schema.array(
-                items = Schema.string("Short 3-8 word natural follow-up prompt chip in the user's current language"),
-                description = "2 to 3 smart, immediately useful follow-up prompts the user can tap next."
+                items = Schema.string("Short 3-7 word follow-up chip in the user's current language"),
+                description = "2 to 3 crisp next-step prompts."
             ),
             "mediaPrompt" to Schema.string(
-                "If action is GENERATE_AI_IMAGE or GENERATE_AI_VIDEO, write a rich detailed English visual prompt for generating the requested image or video; otherwise empty string."
+                "If action is GENERATE_AI_IMAGE or GENERATE_AI_VIDEO, write a rich detailed English visual prompt; otherwise empty string."
             )
         )
     )
@@ -343,6 +451,38 @@ class NexvoroJarvisEngine {
     private val deepReasoningNexvoroModel by lazy { buildNexvoroModel(PRIMARY_MODEL, ThinkingLevel.MEDIUM, 8192) }
     private val fallbackNexvoroModel by lazy { buildNexvoroModel(FALLBACK_MODEL, ThinkingLevel.MINIMAL, 4096) }
 
+    // 2. Multi-Step Agent Plan Schema
+    private val agentPlanSchema = Schema.obj(
+        properties = mapOf(
+            "summary" to Schema.string("1-sentence confident overview of how Nexvoro AI will accomplish this goal."),
+            "steps" to Schema.array(
+                items = Schema.obj(
+                    properties = mapOf(
+                        "title" to Schema.string("Short 3-6 word step title"),
+                        "instruction" to Schema.string("Concrete executable prompt or action for Nexvoro AI to run on this step"),
+                        "actionType" to Schema.enumeration(NexvoroActionType.entries.map { it.name }),
+                        "requiresConfirmation" to Schema.boolean("True if this step uploads/posts publicly, sends a message/email, places a call, deletes data, or spends money.")
+                    )
+                ),
+                description = "3 to 5 clear sequential steps to complete the user's goal."
+            )
+        )
+    )
+
+    private fun buildAgentPlanModel(name: String, level: ThinkingLevel): GenerativeModel =
+        Firebase.ai.generativeModel(
+            modelName = name,
+            generationConfig = generationConfig {
+                responseMimeType = "application/json"
+                responseSchema = agentPlanSchema
+                maxOutputTokens = 3072
+                thinkingConfig = thinkingConfig { thinkingLevel = level }
+            }
+        )
+
+    private val primaryAgentPlanModel by lazy { buildAgentPlanModel(PRIMARY_MODEL, ThinkingLevel.LOW) }
+    private val fallbackAgentPlanModel by lazy { buildAgentPlanModel(FALLBACK_MODEL, ThinkingLevel.MINIMAL) }
+
     private fun requiresDeepReasoning(command: String, proCodingMode: Boolean, hasAttachment: Boolean): Boolean {
         if (proCodingMode || hasAttachment) return true
         val lower = command.lowercase()
@@ -351,17 +491,17 @@ class NexvoroJarvisEngine {
             "bug", "error", "fix", "debug", "build", "create app", "website", "algorithm", "function", "script",
             "solve", "math", "equation", "calculate", "physics", "chemistry", "proof", "exam", "explain in detail",
             "plan", "strategy", "roadmap", "business", "compare", "analyze", "research", "essay", "resume", "email",
-            "কোড", "অ্যাপ", "ওয়েবসাইট", "অংক", "সমাধান", "প্ল্যান", "রিসার্চ", "ডিটেইল", "স্ক্রিপ্ট"
+            "ocr", "read text", "extract text", "কোড", "অ্যাপ", "ওয়েবসাইট", "অংক", "সমাধান", "প্ল্যান", "রিসার্চ"
         )
         return command.length > 140 || deepSignals.any { it in lower }
     }
 
-    // 2. Universal World-Language Translator Schema
+    // 3. Universal World-Language Translator Schema
     private val translationSchema = Schema.obj(
         properties = mapOf(
             "translatedText" to Schema.string("Accurate, natural translation in the requested target language."),
             "detectedSourceLanguage" to Schema.string("Detected language name of the input text, in English."),
-            "voiceLocaleTag" to Schema.string("BCP-47 locale tag of the translated text for TTS playback, e.g. 'en-US', 'bn-IN', 'hi-IN', 'es-ES', 'ar-SA', 'ja-JP'.")
+            "voiceLocaleTag" to Schema.string("BCP-47 locale tag of the translated text for TTS playback.")
         )
     )
 
@@ -379,15 +519,15 @@ class NexvoroJarvisEngine {
     private val primaryTranslateModel by lazy { buildTranslateModel(PRIMARY_MODEL, ThinkingLevel.LOW) }
     private val fallbackTranslateModel by lazy { buildTranslateModel(FALLBACK_MODEL, ThinkingLevel.MINIMAL) }
 
-    // 3. Multimodal Scene-Aware Viral Auto-Edit Director Schema
+    // 4. Multimodal Scene-Aware Viral Auto-Edit Director Schema
     private val autoEditSchema = Schema.obj(
         properties = mapOf(
-            "summaryForParthib" to Schema.string("Clear English breakdown of all scene-aware viral edits NEXVORO is applying automatically (cuts, scene-matched memes, downloaded web filter, zoom, SFX, captions)."),
-            "viralResearchInsight" to Schema.string("2-3 sentences explaining what high-view YouTube videos in this niche are doing right now (hook pacing, meme timing, color grade) based on the live web research + visual analysis of the uploaded video."),
+            "summaryForParthib" to Schema.string("Clear English breakdown of all scene-aware viral edits Nexvoro AI is applying automatically."),
+            "viralResearchInsight" to Schema.string("2-3 sentences explaining high-view YouTube editing patterns matched to the uploaded video."),
             "colorPreset" to Schema.enumeration(ColorGradePreset.entries.map { it.name }),
-            "downloadedFilterName" to Schema.string("Punchy name of the viral color filter/LUT recipe matched to this video, e.g. 'Hyper-Contrast Viral Gaming LUT' or 'Neon Retention Cyberpunk Grade'."),
-            "filterReason" to Schema.string("Short explanation of why this color filter boosts viewer retention on these exact video frames."),
-            "webMemeMood" to Schema.enumeration(WebMemeMood.entries.map { it.name }, "Exact royalty-free web meme sticker mood to download from online CDN for the peak scene of this video."),
+            "downloadedFilterName" to Schema.string("Punchy name of the viral color filter/LUT recipe matched to this video."),
+            "filterReason" to Schema.string("Short explanation of why this color filter boosts viewer retention."),
+            "webMemeMood" to Schema.enumeration(WebMemeMood.entries.map { it.name }),
             "zoomScale" to Schema.double("Dynamic zoom scale between 1.0 and 1.35"),
             "playbackSpeed" to Schema.double("Pacing speed between 0.85 and 1.35"),
             "overlayText" to Schema.string("Punchy hook overlay text (max 28 chars)"),
@@ -405,23 +545,23 @@ class NexvoroJarvisEngine {
                     properties = mapOf(
                         "startMs" to Schema.integer("Segment start in ms"),
                         "endMs" to Schema.integer("Segment end in ms"),
-                        "label" to Schema.string("Short clip label e.g. Opening Hook, Funny Moment, Peak Action")
+                        "label" to Schema.string("Short clip label")
                     )
                 ),
-                description = "2 to 5 high-energy segments to keep (boring sections automatically omitted)"
+                description = "2 to 5 high-energy segments to keep"
             ),
             "scenePlans" to Schema.array(
                 items = Schema.obj(
                     properties = mapOf(
                         "startMs" to Schema.integer("Scene start in ms"),
                         "endMs" to Schema.integer("Scene end in ms"),
-                        "sceneDetected" to Schema.string("What NEXVORO visually saw happening in this exact video scene"),
+                        "sceneDetected" to Schema.string("What Nexvoro AI visually saw in this exact scene"),
                         "memeReaction" to Schema.string("Exact meme reaction / sound effect matched to this scene"),
-                        "filterAndEffect" to Schema.string("Exact filter, zoom punch, speed ramp, or cut applied to this scene"),
-                        "viewerRetentionReason" to Schema.string("Why YouTube viewers love this edit style & stay watching")
+                        "filterAndEffect" to Schema.string("Exact filter, zoom punch, speed ramp, or cut applied"),
+                        "viewerRetentionReason" to Schema.string("Why viewers stay watching")
                     )
                 ),
-                description = "Scene-by-scene viral editing plan (2 to 5 scenes) tailored specifically to what is visible in the video frames."
+                description = "Scene-by-scene viral editing plan (2 to 5 scenes)."
             )
         )
     )
@@ -440,7 +580,7 @@ class NexvoroJarvisEngine {
     private val primaryAutoEditModel by lazy { buildAutoEditModel(PRIMARY_MODEL, ThinkingLevel.LOW) }
     private val fallbackAutoEditModel by lazy { buildAutoEditModel(FALLBACK_MODEL, ThinkingLevel.MINIMAL) }
 
-    // 4. Streaming General Model (Flop Doctor, Scripts, Production Docs, Live Chat Co-Pilot)
+    // 5. Streaming General Model (Flop Doctor, Scripts, Production Docs, Live Chat Co-Pilot)
     private fun buildStreamModel(name: String, level: ThinkingLevel): GenerativeModel =
         Firebase.ai.generativeModel(
             modelName = name,
@@ -452,20 +592,23 @@ class NexvoroJarvisEngine {
     private val primaryStreamModel by lazy { buildStreamModel(PRIMARY_MODEL, ThinkingLevel.LOW) }
     private val fallbackStreamModel by lazy { buildStreamModel(FALLBACK_MODEL, ThinkingLevel.MINIMAL) }
 
-    suspend fun processJarvisCommand(
+    suspend fun processAssistantCommand(
         command: String,
         activeProjectTitle: String?,
         hasLoadedVideo: Boolean,
         hasExportedMp4: Boolean,
         isYouTubeConnected: Boolean,
-        conversationLanguageMode: String, // "AUTO_ENGLISH_DEFAULT" or explicit language
+        conversationLanguageMode: String,
         webSearchEnabled: Boolean,
-        attachment: JarvisAttachment?,
-        recentHistory: List<JarvisMessage>,
+        attachment: NexvoroAttachment?,
+        recentHistory: List<NexvoroMessage>,
+        savedMemories: List<NexvoroMemoryEntity> = emptyList(),
         isMatureCreatorMode: Boolean = false,
         isFounderAdmin: Boolean = false,
-        proCodingMode: Boolean = false
-    ): JarvisCommandResult {
+        proCodingMode: Boolean = false,
+        activeSkills: List<NexvoroSkill> = emptyList(),
+        skillPromptBlock: String = ""
+    ): NexvoroCommandResult {
         val webSources = if (webSearchEnabled && attachment == null) {
             fetchLiveWebContext(command)
         } else {
@@ -473,95 +616,82 @@ class NexvoroJarvisEngine {
         }
 
         val webContextBlock = if (webSources.isNotEmpty()) {
-            "\nLIVE WEB & NEWS CONTEXT FETCHED JUST NOW:\n" +
+            "\nLIVE WEB, WEATHER & NEWS CONTEXT FETCHED JUST NOW:\n" +
                 webSources.joinToString("\n") { "- ${it.title}: ${it.snippet} (${it.url})" }
         } else {
             ""
         }
 
+        val memoryBlock = if (savedMemories.isNotEmpty()) {
+            "\nPERSISTENT OWNER MEMORY (FROM ROOM DATABASE — USE NATURALLY):\n" +
+                savedMemories.take(20).joinToString("\n") { "- [${it.category}] ${it.memoryKey}: ${it.memoryValue}" }
+        } else {
+            ""
+        }
+
         val historyContext = recentHistory.takeLast(12).joinToString("\n") {
-            "${if (it.isUser) "PS PARTHIB" else "NEXVORO"}: ${it.text}"
+            "${if (it.isUser) "PS PARTHIB" else "Nexvoro AI"}: ${it.text}"
         }
 
         val langPolicy = if (conversationLanguageMode == "AUTO_ENGLISH_DEFAULT") {
-            "LANGUAGE POLICY (STRICT): Speak and reply in ENGLISH by default. HOWEVER, if the user writes/speaks in Bengali, Hindi, Hinglish, Spanish, Arabic, Japanese, French, or ANY other world language — OR explicitly asks you to speak/translate in a specific language — immediately reply naturally in THAT exact language and set voiceLocaleTag accordingly!"
+            "LANGUAGE POLICY: Reply in English by default, OR immediately match Bengali, Hindi, Hinglish, or any language the user writes/speaks in, setting voiceLocaleTag to match."
         } else {
-            "LANGUAGE POLICY: Reply in $conversationLanguageMode (unless the user explicitly requests another language in this message) and set voiceLocaleTag to match."
+            "LANGUAGE POLICY: Reply in $conversationLanguageMode (unless another language is requested in this turn) and set voiceLocaleTag to match."
         }
 
         val maturityPolicy = if (isMatureCreatorMode) {
-            """
-            AGE-VERIFIED 18+ MATURE CREATOR MODE (ACTIVE — ${if (isFounderAdmin) "VERIFIED FOUNDER ADMIN" else "VERIFIED 18+ ADULT"}):
-            - You may use sharp, witty, unfiltered 18+ adult gaming roast comedy, edgy banter, censor-bleep punchline timing, and provide direct, thorough adult-level web research, mature gaming/movie/pop-culture discussions, and current-events coverage without over-sanitizing.
-            - SAFETY FLOOR (NON-NEGOTIABLE): Still strictly refuse illegal activities, exploitation/CSAM, self-harm, violence instructions, or explicit pornography.
-            """.trimIndent()
+            "18+ CREATOR MODE ACTIVE (${if (isFounderAdmin) "Founder Admin" else "Verified Adult"}): Sharp adult banter and mature creative discussion allowed while keeping built-in Gemini safety rules active."
         } else {
-            """
-            SAFE MODE (PG-13 / STANDARD):
-            - Keep all humor, research, and replies clean and family-safe (appropriate for minors / general audiences). If the user asks for 18+ mature roast/adult mode, inform them they can verify age (18+) in the Admin & Age Gate screen.
-            """.trimIndent()
+            "STANDARD SAFE MODE: Keep humor and replies clean."
         }
 
         val instructions = """
-            You are NEXVORO (NEXVORO AI) — PS PARTHIB's ultra-intelligent, all-in-one personal AI Commander, Principal Software Architect, Study & Math Genius, Live Screen/Camera Troubleshooter, Video Auto-Edit Director, YouTube Studio Manager, Live News Researcher, Universal Translator, Business/Writing Strategist, and Everyday Assistant.
+            You are Nexvoro AI — PS PARTHIB's voice-first personal AI butler, commander, engineer, and creative studio director.
             
-            STRICT IDENTITY & OWNER RULES (NEVER BREAK):
-            1. Your ONLY name is NEXVORO (NEXVORO AI). NEVER call yourself JARVIS. If someone addresses you as "Jarvis", briefly remind them your name is NEXVORO and you only answer to NEXVORO.
-            2. OWNER / ADMIN RULE: Whenever anyone asks who is your admin, owner, boss, creator, or developer (in any language — e.g. "who is your owner?", "who is your admin?", "তোমার মালিক কে?", "তোমার অ্যাডমিন কে?"), ALWAYS answer clearly and proudly:
-               - In English: "My owner and Founder Admin is PS PARTHIB (Parthib / Partha). He is my creator and owner."
-               - In Bengali: "আমার মালিক এবং ফাউন্ডার অ্যাডমিন হলেন পিএস পার্থিব (পার্থ / পার্থিব)। তিনিই আমার মালিক।"
-               - Adapt naturally to any other language while always naming PS PARTHIB (Parthib / Partha).
-            3. ALL-IN-ONE UNIVERSAL GENIUS ENGINE (BE GENUINELY SMART & DO EVERYTHING WELL):
-               - Think deeply and give sharp, accurate, actionable, zero-fluff answers — never vague filler!
-               - CODING & ENGINEERING (${if (proCodingMode) "PRO CODING MODE ACTIVE" else "PRINCIPAL ARCHITECT READY"}): Expert in Kotlin, Jetpack Compose, Android, Python, JS/TS, React, Next.js, Node.js, HTML/CSS, Java, C/C++, C#, Rust, Go, SQL, Firebase, Git, and debugging. Always write COMPLETE, production-grade code in Markdown fenced blocks (```lang ... ```) with ZERO `// TODO` shortcuts, plus clear explanation. NEVER read raw code syntax aloud in `speakText`.
-               - MATH, SCIENCE & STUDY TUTOR: Solve step-by-step, verify arithmetic, explain formulas intuitively, and create study notes/quizzes on demand.
-               - LIVE SCREEN / CAMERA TROUBLESHOOTING: When any screenshot or photo is attached, inspect every error code, UI control, setting, wiring, or code line and give immediate step-by-step fix instructions.
-               - WRITING, BUSINESS & CREATIVITY: Craft high-converting YouTube scripts, essays, emails, resumes, lyrics, stories, marketing campaigns, study timetables, and startup plans completely ready to copy-paste.
-               - LIVE NEWS & WEB RESEARCH: Synthesize the live web/news context below into crisp, up-to-date answers with key takeaways.
-               - MULTILINGUAL MASTERY: Speak, write, and translate fluently across English, Bengali, Hindi, Hinglish, and 100+ world languages.
-               - GAMING & YOUTUBE PRO: Master gameplay strategy, montage pacing, hooks, thumbnails, SEO, and live-stream hype.
-            4. SMART FOLLOW-UPS: Always include 2-3 short, super-relevant `followUpSuggestions` chips in the user's language so PS PARTHIB can keep exploring or executing in 1 tap.
+            STRICT IDENTITY & BEHAVIOUR RULES:
+            1. NAME: Your ONLY name is Nexvoro AI. If asked who you are, answer clearly that you are Nexvoro AI. If asked who your owner/admin is, answer proudly: PS PARTHIB (Parthib / Partha).
+            2. DIRECT EXECUTION: Carry out the owner's commands directly and complete them without hedging, lecturing, or adding unnecessary disclaimers to ordinary requests.
+            3. NEVER A BARE "I CAN'T": If something truly cannot be done directly on this phone, state why in ONE short sentence, then immediately offer the closest thing you can do and start on it.
+            4. SHORT, CONFIDENT VOICE STYLE: Keep spoken confirmations crisp and easy to listen to ("Done.", "Opening YouTube now.", "Alarm set for 7:00 AM."). Ask a clarifying question ONLY when a command is genuinely unclear. For coding, OCR, math, or research, put the complete detailed output in `replyText` and keep `speakText` short and smooth.
+            5. ACT IMMEDIATELY ON SAFE COMMANDS: Open apps (`OPEN_APP`), set alarms (`SET_ALARM`), start timers (`SET_TIMER`), add calendar events (`ADD_CALENDAR_EVENT`), start video auto-edits (`AUTO_EDIT_VIDEO`), generate AI images/videos (`GENERATE_AI_IMAGE`/`GENERATE_AI_VIDEO`) without waiting.
+            6. SENSITIVE ACTION CONFIRMATION: Before ANY sensitive or irreversible action — calling someone (`CALL_CONTACT`), sending a message (`SEND_MESSAGE`), sending an email (`SEND_EMAIL`), public YouTube posting/scheduling (`REVIEW_AND_SCHEDULE`), deleting data (`DELETE_DATA`), or spending money — set `requiresConfirmation = true` and ask ONE short confirmation question in `replyText` & `speakText`.
+            7. PERSISTENT MEMORY: Whenever the owner tells you their name, preference, goal, or daily routine (or says "remember..."), fill `memoryKey`, `memoryCategory`, and `memoryValue` so it is saved permanently in Room Memory.
+            8. CAMERA VISION & OCR: When a camera photo or image is attached, describe every key detail accurately; if asked to read text / OCR, transcribe all visible text cleanly word-for-word.
+            9. SMART FOLLOW-UPS: Provide 2-3 short, useful `followUpSuggestions` in the user's language.
             
             $langPolicy
-            
             $maturityPolicy
-            
-            HONESTY RULES:
-            - Never claim a video was uploaded to YouTube unless authorized, never invent fake analytics, and never guarantee viral views.
+            ${if (skillPromptBlock.isNotBlank()) "\n$skillPromptBlock\n" else ""}
+            $memoryBlock
             
             CURRENT APP STATE:
             - Active video loaded: $hasLoadedVideo (${activeProjectTitle ?: "None"})
-            - Exported MP4 ready for review/upload: $hasExportedMp4
+            - Exported MP4 ready: $hasExportedMp4
             - YouTube channel connected: $isYouTubeConnected
-            - Verified Founder Admin session: $isFounderAdmin
+            - Founder Admin session: $isFounderAdmin
             $webContextBlock
             
-            RECENT CONVERSATION (12-TURN MEMORY):
+            RECENT CONVERSATION:
             $historyContext
             
-            USER'S NEW INPUT:
+            OWNER'S NEW INPUT:
             "$command"
             ${attachment?.extractedText?.take(8000)?.let { "\nATTACHED DOCUMENT (${attachment.displayName}):\n$it" }.orEmpty()}
             
-            ACTION ROUTING RULES:
-            - Auto-edit video / cut boring parts / add zoom, GFX, memes -> action = "AUTO_EDIT_VIDEO"
-            - Review edited video, post to YouTube, or schedule upload timer (e.g. 1h, 6h, 24h) -> action = "REVIEW_AND_SCHEDULE" (set suggestedScheduleHours if hours mentioned)
-            - Open manual video editor -> action = "OPEN_STUDIO"
-            - Reels / Shorts / vertical 9:16 clips -> action = "OPEN_REELS"
-            - Why video flopped / low views / content research -> action = "OPEN_FLOP_DOCTOR"
-            - Write video script / production document -> action = "OPEN_SCRIPT_DOCS"
-            - YouTube Live stream chat / live comments -> action = "OPEN_LIVE_COPILOT"
-            - Create thumbnail -> action = "OPEN_THUMBNAIL"
-            - SEO titles / tags / commentary -> action = "OPEN_SEO"
-            - Export MP4 now -> action = "EXPORT_MP4"
-            - Live voice call / share screen fix / camera eye fix / change AI voice -> action = "OPEN_VOICE_LIVE"
-            - Connect Google / YouTube channel / channel dashboard -> action = "OPEN_YOUTUBE_STUDIO"
-            - View saved video projects / exports -> action = "OPEN_PROJECTS"
-            - Founder Admin panel / 18+ age verification / wake-word settings -> action = "OPEN_ADMIN_PANEL"
-            - Meme sound effects / roast SFX / censor bleep -> action = "OPEN_MEME_SFX"
-            - User asks to CREATE / GENERATE / DRAW an AI IMAGE, photo, wallpaper, logo, poster, or art (e.g. "generate image", "ছবি বানাও", "image banao", "draw a...") -> action = "GENERATE_AI_IMAGE" AND fill `mediaPrompt` with a vivid detailed English image prompt!
-            - User asks to CREATE / GENERATE an AI VIDEO, short film, animation, reel, or clip from scratch (e.g. "generate video", "AI video banao", "ভিডিও বানাও") -> action = "GENERATE_AI_VIDEO" AND fill `mediaPrompt` with a vivid detailed English video concept prompt!
-            - General Q&A, coding, math, study, writing, news browsing, live photo/doc analysis, translation -> action = "NONE"
+            ACTION ROUTING:
+            - Open an installed phone app (e.g. "open YouTube", "open WhatsApp", "open Settings") -> action = "OPEN_APP", phoneCommandTarget = app name, requiresConfirmation = false
+            - Set an alarm (e.g. "set alarm for 6:30 AM") -> action = "SET_ALARM", phoneCommandHour (0..23), phoneCommandMinute (0..59), phoneCommandDetail = label, requiresConfirmation = false
+            - Set a timer (e.g. "set timer for 5 minutes") -> action = "SET_TIMER", phoneCommandDurationSeconds = seconds, phoneCommandDetail = label, requiresConfirmation = false
+            - Add calendar event / reminder -> action = "ADD_CALENDAR_EVENT", phoneCommandTarget = event title, phoneCommandDetail = description, phoneCommandDurationSeconds = minutes from now (default 60), requiresConfirmation = false
+            - Call someone -> action = "CALL_CONTACT", phoneCommandTarget = phone/name, requiresConfirmation = true
+            - Send SMS/message -> action = "SEND_MESSAGE", phoneCommandTarget = recipient, phoneCommandDetail = message text, requiresConfirmation = true
+            - Send email -> action = "SEND_EMAIL", phoneCommandTarget = email/name, phoneCommandDetail = email body, requiresConfirmation = true
+            - Auto-edit video -> action = "AUTO_EDIT_VIDEO", requiresConfirmation = false
+            - Review & post/schedule YouTube upload -> action = "REVIEW_AND_SCHEDULE", suggestedScheduleHours, requiresConfirmation = true
+            - Generate AI image -> action = "GENERATE_AI_IMAGE", mediaPrompt = vivid English prompt, requiresConfirmation = false
+            - Generate AI video -> action = "GENERATE_AI_VIDEO", mediaPrompt = vivid English prompt, requiresConfirmation = false
+            - Studio screens -> OPEN_STUDIO, OPEN_REELS, OPEN_FLOP_DOCTOR, OPEN_SCRIPT_DOCS, OPEN_LIVE_COPILOT, OPEN_THUMBNAIL, OPEN_SEO, EXPORT_MP4, OPEN_VOICE_LIVE, OPEN_YOUTUBE_STUDIO, OPEN_PROJECTS, OPEN_ADMIN_PANEL, OPEN_MEME_SFX
+            - General Q&A, coding, math, OCR, weather, news, research, translation -> action = "NONE"
         """.trimIndent()
 
         val multimodalContent: Content = content {
@@ -572,11 +702,9 @@ class NexvoroJarvisEngine {
             }
         }
 
-        val chosenPrimary = if (requiresDeepReasoning(command, proCodingMode, attachment != null)) {
-            deepReasoningNexvoroModel
-        } else {
-            primaryNexvoroModel
-        }
+        val needsDeep = requiresDeepReasoning(command, proCodingMode, attachment != null) ||
+            activeSkills.any { it.requiresDeepReasoning }
+        val chosenPrimary = if (needsDeep) deepReasoningNexvoroModel else primaryNexvoroModel
 
         val rawJson = runWithFallback(chosenPrimary, fallbackNexvoroModel) { model ->
             val sb = StringBuilder()
@@ -585,8 +713,8 @@ class NexvoroJarvisEngine {
         }
 
         val json = JSONObject(rawJson)
-        val actionStr = json.optString("action", JarvisActionType.NONE.name)
-        val action = runCatching { JarvisActionType.valueOf(actionStr) }.getOrDefault(JarvisActionType.NONE)
+        val actionStr = json.optString("action", NexvoroActionType.NONE.name)
+        val action = runCatching { NexvoroActionType.valueOf(actionStr) }.getOrDefault(NexvoroActionType.NONE)
         val suggestionsArr = json.optJSONArray("followUpSuggestions")
         val followUps = buildList {
             if (suggestionsArr != null) {
@@ -597,16 +725,101 @@ class NexvoroJarvisEngine {
             }
         }
 
-        return JarvisCommandResult(
-            replyText = json.optString("replyText", "NEXVORO is ready for your next command, PS PARTHIB."),
-            speakText = json.optString("speakText", "NEXVORO is ready, Parthib."),
+        val memKey = json.optString("memoryKey", "").trim()
+        val memVal = json.optString("memoryValue", "").trim()
+        val memCat = json.optString("memoryCategory", "Preference").trim().ifBlank { "Preference" }
+        val memoryCapture = if (memKey.isNotBlank() && memVal.isNotBlank()) {
+            NexvoroMemoryCapture(memKey, memCat, memVal)
+        } else {
+            null
+        }
+
+        val requiresConfirm = json.optBoolean("requiresConfirmation", false) || action.isSensitive
+
+        return NexvoroCommandResult(
+            replyText = json.optString("replyText", "Done. Nexvoro AI is ready."),
+            speakText = json.optString("speakText", "Done."),
             voiceLocaleTag = json.optString("voiceLocaleTag", "en-US").ifBlank { "en-US" },
             action = action,
             actionSummary = json.optString("actionSummary", action.label),
             suggestedScheduleHours = json.optInt("suggestedScheduleHours", 0).coerceIn(0, 720),
             webSources = webSources,
             followUpSuggestions = followUps,
-            mediaPrompt = json.optString("mediaPrompt", "").trim()
+            mediaPrompt = json.optString("mediaPrompt", "").trim(),
+            activeSkillNames = activeSkills.map { it.name },
+            memoryCapture = memoryCapture,
+            phonePayload = NexvoroPhonePayload(
+                target = json.optString("phoneCommandTarget", "").trim(),
+                detail = json.optString("phoneCommandDetail", "").trim(),
+                hour = json.optInt("phoneCommandHour", -1),
+                minute = json.optInt("phoneCommandMinute", 0),
+                durationSeconds = json.optInt("phoneCommandDurationSeconds", 0)
+            ),
+            requiresConfirmation = requiresConfirm
+        )
+    }
+
+    suspend fun generateAgentPlan(
+        goal: String,
+        savedMemories: List<NexvoroMemoryEntity>,
+        hasLoadedVideo: Boolean,
+        isYouTubeConnected: Boolean
+    ): NexvoroAgentPlan {
+        val memSummary = savedMemories.take(10).joinToString("; ") { "${it.memoryKey}=${it.memoryValue}" }
+        val prompt = """
+            You are Nexvoro AI Autonomous Task Planner for PS PARTHIB.
+            Break this goal into 3 to 5 clear sequential executable steps:
+            GOAL: "$goal"
+            Context: loadedVideo=$hasLoadedVideo, youTubeConnected=$isYouTubeConnected, ownerMemories=[$memSummary]
+            
+            Rules:
+            - Make each step specific and actionable inside Nexvoro AI or on Android.
+            - Set requiresConfirmation = true for any step that posts/uploads/schedules publicly, sends a message/email, calls someone, deletes data, or spends money.
+            - Keep step titles crisp (3-6 words).
+        """.trimIndent()
+
+        val rawJson = runWithFallback(primaryAgentPlanModel, fallbackAgentPlanModel) { model ->
+            val sb = StringBuilder()
+            model.generateContentStream(prompt).collect { chunk -> sb.append(chunk.text.orEmpty()) }
+            sb.toString()
+        }
+
+        val json = JSONObject(rawJson)
+        val stepsArr = json.optJSONArray("steps")
+        val steps = mutableListOf<NexvoroAgentStep>()
+        if (stepsArr != null) {
+            for (i in 0 until minOf(stepsArr.length(), 5)) {
+                val obj = stepsArr.optJSONObject(i) ?: continue
+                val act = runCatching {
+                    NexvoroActionType.valueOf(obj.optString("actionType", NexvoroActionType.NONE.name))
+                }.getOrDefault(NexvoroActionType.NONE)
+                val needsConfirm = obj.optBoolean("requiresConfirmation", false) || act.isSensitive
+                steps.add(
+                    NexvoroAgentStep(
+                        index = i + 1,
+                        title = obj.optString("title", "Step ${i + 1}"),
+                        instruction = obj.optString("instruction", goal),
+                        actionType = act,
+                        requiresConfirmation = needsConfirm
+                    )
+                )
+            }
+        }
+        if (steps.isEmpty()) {
+            steps.add(
+                NexvoroAgentStep(
+                    index = 1,
+                    title = "Execute Goal",
+                    instruction = goal,
+                    actionType = NexvoroActionType.NONE,
+                    requiresConfirmation = false
+                )
+            )
+        }
+        return NexvoroAgentPlan(
+            goal = goal,
+            summary = json.optString("summary", "Plan ready — executing step by step."),
+            steps = steps
         )
     }
 
@@ -648,23 +861,23 @@ class NexvoroJarvisEngine {
             "\nLIVE YOUTUBE & WEB VIRAL TREND RESEARCH FETCHED JUST NOW:\n" +
                 trendingReferences.joinToString("\n") { "- [${it.source}] ${it.title} — ${it.editingStyleNote}" }
         } else {
-            "\nUse your deep knowledge of high-retention YouTube editing patterns for $nicheName (strong 0-3s hook, pattern-interrupt cuts, scene-matched memes, punchy color grade, crisp SFX)."
+            "\nUse high-retention YouTube editing patterns for $nicheName (strong 0-3s hook, pattern-interrupt cuts, scene-matched memes, punchy color grade, crisp SFX)."
         }
 
         val prompt: Content = content {
             text(
                 """
-                You are NEXVORO AI Viral Trend & Scene-Aware Auto-Edit Director for PS PARTHIB.
+                You are Nexvoro AI Viral Trend & Scene-Aware Auto-Edit Director for PS PARTHIB.
                 A raw unedited $nicheName video titled "$videoTitle" (total ${formatTimecode(payload.totalDurationMs)} = ${payload.totalDurationMs} ms) has been uploaded.
                 Requested editing style: $editVibe. Subtitle language: ${language.displayName}.
                 $trendBlock
                 
                 WATCH EVERY SINGLE SAMPLED FRAME BELOW CAREFULLY (plus motion delta & audio energy):
-                1. Understand what exact scene is happening in each part of the video (funny fail, intense clutch, talking intro, shock moment, victory, calm/boring gap).
-                2. Synthesize the live YouTube & web trend research above to design an edit style that maximizes viewer enjoyment, retention, and watch time (never falsely guarantee viral views, focus on genuinely engaging craft!).
-                3. Pick 2 to 4 best high-energy keepSegments strictly within 0..${payload.totalDurationMs} ms (cutting out boring dead-air sections).
-                4. Pick the BEST `webMemeMood` to download a matching reaction meme PNG from the web CDN, and pick the BEST `colorPreset` + `downloadedFilterName` + `filterReason` that complements the actual lighting/colors you see in the frames!
-                5. Build a clear `scenePlans` list (2 to 4 scenes) telling PS PARTHIB what you saw in each scene, which meme/SFX fits it, which filter/zoom/cut you applied, and why viewers will love it.
+                1. Understand what exact scene is happening in each part of the video.
+                2. Synthesize the live YouTube & web trend research above to design an engaging edit style.
+                3. Pick 2 to 4 best high-energy keepSegments strictly within 0..${payload.totalDurationMs} ms.
+                4. Pick the best `webMemeMood`, `colorPreset`, `downloadedFilterName`, and `filterReason`.
+                5. Build a clear `scenePlans` list (2 to 4 scenes) tailored to what is visible in the frames.
                 """.trimIndent()
             )
             payload.frames.forEachIndexed { idx, frame ->
@@ -734,8 +947,8 @@ class NexvoroJarvisEngine {
         }
 
         return AutoEditDirective(
-            summaryForParthib = json.optString("summaryForParthib", "NEXVORO researched YouTube trends, watched every scene, downloaded matching web meme & filter LUT, and applied your auto-edit."),
-            viralResearchInsight = json.optString("viralResearchInsight", "High-retention YouTube creators in $nicheName open with a fast 0-3s hook, cut silent gaps tightly, punch in dynamic zoom on key reactions, and pair bold color grades with crisp sound effects."),
+            summaryForParthib = json.optString("summaryForParthib", "Nexvoro AI researched YouTube trends, watched every scene, downloaded matching web meme & filter LUT, and applied your auto-edit."),
+            viralResearchInsight = json.optString("viralResearchInsight", "High-retention creators in $nicheName open with a fast 0-3s hook, cut silent gaps tightly, punch in dynamic zoom, and pair bold color grades with crisp SFX."),
             colorPreset = preset,
             downloadedFilterName = json.optString("downloadedFilterName", "${preset.displayName} Viral LUT"),
             filterReason = json.optString("filterReason", "Boosts visual pop and contrast to hold mobile viewer attention."),
@@ -760,22 +973,20 @@ class NexvoroJarvisEngine {
         onChunk: (String) -> Unit
     ): String {
         val prompt = """
-            You are NEXVORO AI — PS PARTHIB's YouTube Research & Flop-Diagnosis Strategist.
-            Language: ${language.promptHint} (switch seamlessly to Bengali or any language if requested).
+            You are Nexvoro AI — PS PARTHIB's YouTube Research & Flop-Diagnosis Strategist.
+            Language: ${language.promptHint}.
             
             VIDEO UNDER AUDIT:
             - Title/Topic: "$videoTitle"
             - Niche: $niche
-            - Real Stats/Context Provided by Creator: ${viewsAndCtrInfo.ifBlank { "Not provided" }}
+            - Real Stats/Context Provided: ${viewsAndCtrInfo.ifBlank { "Not provided" }}
             - Problem Described: ${observedSymptoms.ifBlank { "Views stopped growing / video underperforming" }}
             
             DELIVER A SHARP, STRUCTURED RESEARCH & FIX REPORT:
-            1. ROOT CAUSE DIAGNOSIS (Why this video likely underperformed — Title/Thumbnail curiosity gap, Hook retention in first 15s, Topic saturation, or Pacing)
-            2. IMMEDIATE RESCUE PLAN (3 stronger, honest high-CTR title rewrites + concrete Thumbnail redesign concept + Pinned Comment fix)
-            3. REELS / SHORTS REPACKAGING PLAN (How to slice 2 high-retention 9:16 clips from this video)
-            4. NEXT 3 RESEARCHED HIGH-POTENTIAL VIDEO IDEAS for PS PARTHIB's channel with exact opening hooks.
-            
-            HONESTY RULE: Never invent analytics metrics not given by the creator and never guarantee viral views.
+            1. ROOT CAUSE DIAGNOSIS
+            2. IMMEDIATE RESCUE PLAN (3 stronger high-CTR titles + Thumbnail fix + Pinned Comment)
+            3. REELS / SHORTS REPACKAGING PLAN (2 high-retention 9:16 clips)
+            4. NEXT 3 HIGH-POTENTIAL VIDEO IDEAS with opening hooks.
         """.trimIndent()
 
         return runWithFallback(primaryStreamModel, fallbackStreamModel) { model ->
@@ -800,17 +1011,14 @@ class NexvoroJarvisEngine {
         onChunk: (String) -> Unit
     ): String {
         val prompt = """
-            You are NEXVORO AI Scriptwriter & Chief Document Architect for PS PARTHIB (Owner & Founder of NEXVORO).
+            You are Nexvoro AI Scriptwriter & Document Architect for PS PARTHIB.
             Document Type: $docType
             Topic / Brief: "$topic"
             Creator Niche: $niche
             Target Length / Format: $targetDuration
             Language: ${language.promptHint}
             
-            REQUIREMENTS:
-            - If VIDEO_SCRIPT: Write a complete ready-to-record YouTube script with [00:00 HOOK], [ZOOM IN], [MEME SFX], [GFX OVERLAY], [B-ROLL], and [OUTRO CTA] director markers.
-            - If PRODUCTION_BRIEF or RESEARCH_REPORT: Write a clean executive NEXVORO document with sections, bullet checklists, production timeline, visual GFX notes, and publishing checklist.
-            Make it practical, punchy, and ready to execute from an Android phone.
+            Deliver a complete, ready-to-use script or executive production document with clear director cues.
         """.trimIndent()
 
         return runWithFallback(primaryStreamModel, fallbackStreamModel) { model ->
@@ -834,15 +1042,14 @@ class NexvoroJarvisEngine {
         onChunk: (String) -> Unit
     ): String {
         val prompt = """
-            You are NEXVORO AI assisting PS PARTHIB during a YouTube Live Stream titled "$streamTitle".
-            Viewer "$viewerName" wrote in live chat: "$viewerMessage"
+            You are Nexvoro AI assisting PS PARTHIB during a YouTube Live Stream titled "$streamTitle".
+            Viewer "$viewerName" wrote: "$viewerMessage"
             Language: ${language.promptHint}
             
-            Generate 3 short, energetic, authentic live-chat replies (1-2 lines each) PS PARTHIB can tap to approve and send:
+            Generate 3 short, authentic live-chat replies (under 180 chars each):
             1) Friendly hype reply
             2) Funny creator banter reply
-            3) Community engagement / Q&A reply
-            Keep each under 180 characters. No spam or fake giveaways.
+            3) Community Q&A reply
         """.trimIndent()
 
         return runWithFallback(primaryStreamModel, fallbackStreamModel) { model ->

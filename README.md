@@ -31,12 +31,14 @@
 
 ## Features
 
-- **Nexvoro Smart AI Chat & Permanent History:** Dual-gear reasoning with multi-thread chat/voice history drawer, search, follow-up quick chips, and `.txt` export.
-- **Pro Coding Mode:** Clean full-solution code generation with syntax cards and one-tap **Copy Code**.
-- **Unified Voice + Text Live Mode:** Deep, smooth **Male** & natural **Female** neural voices with a live docked text chat bar so you can speak or type anytime.
-- **AI Image & Video Generator:** Generate real AI images and 3-scene animated MP4 videos directly from chat or the built-in AI Creator Studio.
-- **Viral YouTube/Web Video Auto-Editor:** Researches live video trends, analyzes your video scenes, downloads copyright-free reaction memes and color filters, and builds a ready-to-export edit blueprint.
-- **Verified Google Sign-In & Founder Access:** First-time Google login with exclusive Founder Admin Panel access and subscription management.
+- **Nexvoro AI Butler & 16+ Modular `SKILL.md` Playbooks:** Fast direct execution, short confident spoken replies, custom skill creation, and multi-thread saved chat/voice history.
+- **Persistent Personal Memory (Room DB):** Remembers your name, preferences, goals, and daily routine across app restarts.
+- **Wake Word ("Hey Nexvoro"), Barge-In & Phone Commands:** Interrupt while Nexvoro speaks, open installed apps, set alarms/timers, and add calendar events (with 1-tap confirmation before calls, SMS, emails, or public uploads).
+- **Live Web, Weather & News Search:** Real-time weather, news, and web answers with clickable source links.
+- **Camera Vision & 1-Tap OCR:** Snap a photo or pick from Gallery to transcribe text (OCR) or describe scenes instantly.
+- **Autonomous Agent Tasks:** Give a multi-step goal — Nexvoro AI plans steps, runs safe steps automatically, and pauses for your approval before sensitive or public actions.
+- **Safety PIN & Fingerprint Lock:** Protect private memories and chats with a 4–6 digit PIN + Android fingerprint/screen lock.
+- **Voice + Coding + AI Media & Video Studio:** Deep **Male** & natural **Female** neural voices, Pro Coding Mode, AI Image & Video Generator, Viral YouTube/Web Video Auto-Editor, and verified Google Sign-In.
 
 ## How to Download APK from GitHub
 

@@ -35,30 +35,29 @@ jobs:
             yes | "$SDK_MANAGER" --licenses > /dev/null 2>&1 || true
           fi
 
-      - name: Prepare debug signing keystore
+      - name: Restore fixed debug signing keystore (fail loudly if missing)
         env:
           DEBUG_KEYSTORE_BASE64: ${{ secrets.DEBUG_KEYSTORE_BASE64 }}
         run: |
           if [ -n "$DEBUG_KEYSTORE_BASE64" ]; then
             printf '%s' "$DEBUG_KEYSTORE_BASE64" | tr -d '[:space:]' | base64 -d > debug.keystore
-            echo "Restored debug.keystore from DEBUG_KEYSTORE_BASE64 secret"
+            echo "Restored debug.keystore from DEBUG_KEYSTORE_BASE64 GitHub secret."
           elif [ -f debug.keystore.base64 ]; then
             tr -d '[:space:]' < debug.keystore.base64 | base64 -d > debug.keystore
-            echo "Restored debug.keystore from debug.keystore.base64 file"
-          elif [ ! -f debug.keystore ]; then
-            keytool -genkeypair -v \
-              -keystore debug.keystore \
-              -storepass android \
-              -alias androiddebugkey \
-              -keypass android \
-              -keyalg RSA \
-              -keysize 2048 \
-              -validity 10000 \
-              -dname "CN=Android Debug,O=Android,C=US"
-            echo "WARNING: Generated temporary keystore (DEBUG_KEYSTORE_BASE64 secret not set)"
+            echo "Restored debug.keystore from repository debug.keystore.base64."
+          elif [ -f debug.keystore ]; then
+            echo "Using existing debug.keystore."
+          else
+            echo "::error::Fixed debug.keystore is MISSING! Refusing to generate a random temporary keystore because changing SHA-1 breaks Google Sign-In. Set the DEBUG_KEYSTORE_BASE64 GitHub Actions secret or include debug.keystore.base64."
+            exit 1
           fi
+          SHA1=$(keytool -list -v -keystore debug.keystore -alias androiddebugkey -storepass android -keypass android | grep -m1 "SHA1:" | awk '{print $2}')
+          SHA256=$(keytool -list -v -keystore debug.keystore -alias androiddebugkey -storepass android -keypass android | grep -m1 "SHA256:" | awk '{print $2}')
+          echo "Active signing keystore SHA-1:  $SHA1"
+          echo "Active signing keystore SHA-256: $SHA256"
+          echo "ACTIVE_SHA1=$SHA1" >> "$GITHUB_ENV"
 
-      - name: Restore google-services.json if provided in GitHub Secrets
+      - name: Restore and validate app/google-services.json (fail loudly if missing)
         env:
           GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
         run: |
@@ -67,21 +66,59 @@ jobs:
           import base64, json, os
           raw = os.environ["GOOGLE_SERVICES_JSON"].strip()
           try:
-              parsed = json.loads(raw)
+              json.loads(raw)
               data = raw
           except Exception:
               decoded = base64.b64decode("".join(raw.split())).decode("utf-8").strip()
-              parsed = json.loads(decoded)
+              json.loads(decoded)
               data = decoded
           with open("app/google-services.json", "w", encoding="utf-8") as f:
               f.write(data)
-          print(f"Restored valid app/google-services.json ({len(data)} bytes)")
+          print(f"Restored valid app/google-services.json from GitHub secret ({len(data)} bytes).")
           PY
           elif [ -f app/google-services.json ]; then
-            echo "Using repository app/google-services.json"
+            echo "Using repository app/google-services.json."
           else
-            echo "WARNING: GOOGLE_SERVICES_JSON secret is empty! Firebase AI Logic will not work in this APK."
+            echo "::error::app/google-services.json is MISSING and GOOGLE_SERVICES_JSON GitHub secret is empty! Add GOOGLE_SERVICES_JSON in GitHub Repo Settings -> Secrets and variables -> Actions before building."
+            exit 1
           fi
+
+          python3 - <<'PY'
+          import json, os, sys
+          with open("app/google-services.json", "r", encoding="utf-8") as f:
+              cfg = json.load(f)
+          expected_pkg = "com.aistudio.nexvorolauncher.v7k2mx"
+          active_sha1 = os.environ.get("ACTIVE_SHA1", "").replace(":", "").lower()
+          clients = cfg.get("client", [])
+          matched = None
+          for c in clients:
+              pkg = c.get("client_info", {}).get("android_client_info", {}).get("package_name", "")
+              if pkg == expected_pkg:
+                  matched = c
+                  break
+          if not matched:
+              print(f"::error::google-services.json does not contain package '{expected_pkg}'!")
+              sys.exit(1)
+          app_id = matched.get("client_info", {}).get("mobilesdk_app_id", "")
+          api_keys = [k.get("current_key", "") for k in matched.get("api_key", []) if k.get("current_key")]
+          oauth_clients = matched.get("oauth_client", [])
+          web_clients = [o.get("client_id", "") for o in oauth_clients if o.get("client_type") == 3]
+          cert_hashes = [
+              o.get("android_info", {}).get("certificate_hash", "").lower()
+              for o in oauth_clients
+              if o.get("client_type") == 1
+          ]
+          if not app_id or not api_keys:
+              print("::error::google-services.json is missing mobilesdk_app_id or api_key!")
+              sys.exit(1)
+          if not web_clients:
+              print("::error::google-services.json is missing a Web OAuth client (client_type=3 -> default_web_client_id)! Enable Google Sign-In in Firebase Auth and re-download google-services.json.")
+              sys.exit(1)
+          print(f"Verified Firebase app_id={app_id}, web_client={web_clients[0]}, registered_sha1s={cert_hashes}")
+          if active_sha1 and active_sha1 not in cert_hashes:
+              print(f"::error::Signing keystore SHA-1 ({os.environ.get('ACTIVE_SHA1')}) is NOT registered in google-services.json! Registered hashes: {cert_hashes}. Register this SHA-1 in Firebase Console and update GOOGLE_SERVICES_JSON secret.")
+              sys.exit(1)
+          PY
 
       - name: Build Nexvoro AI APK
         run: |
@@ -107,7 +144,7 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           RELEASE_TITLE="Nexvoro AI APK (Direct Download)"
-          RELEASE_NOTES="Download **NexvoroAI.apk** directly and tap **Install** on Android. Includes Nexvoro Smart AI Chat & Live Voice (Male/Female), Pro Coding Mode, AI Image & Video Generator, Viral YouTube/Web Video Auto-Editor, and Google Sign-In."
+          RELEASE_NOTES="Download **NexvoroAI.apk** directly and tap **Install** on Android. Includes Nexvoro AI (16+ Modular Skills, Personal Room Memory, Hey Nexvoro Wake Word + Phone Commands, Live Weather & News Search, Camera Vision & OCR, Autonomous Agent Tasks, PIN & Fingerprint Safety Lock, Male/Female Neural Voice, Pro Coding Mode, AI Image & Video Generator, Viral Video Auto-Editor, and Google Sign-In)."
           if gh release view latest-apk >/dev/null 2>&1; then
             gh release upload latest-apk NexvoroAI.apk --clobber
             gh release edit latest-apk --latest --title "$RELEASE_TITLE" --notes "$RELEASE_NOTES"

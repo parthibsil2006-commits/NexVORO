@@ -26,6 +26,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.data.ai.configureAppCheck
 import com.example.ui.AppScreen
 import com.example.ui.NexvoroViewModel
+import com.example.ui.components.NexvoroAppLockOverlay
 import com.example.ui.components.NexvoroBottomNavBar
 import com.example.ui.screens.AdminPanelScreen
 import com.example.ui.screens.AnalyticsDashboardScreen
@@ -36,7 +37,7 @@ import com.example.ui.screens.FlopDoctorScreen
 import com.example.ui.screens.HelpAndSupportScreen
 import com.example.ui.screens.HomeDashboardScreen
 import com.example.ui.screens.ImportGameplayScreen
-import com.example.ui.screens.JarvisHudScreen
+import com.example.ui.screens.NexvoroHudScreen
 import com.example.ui.screens.LiveStreamCoPilotScreen
 import com.example.ui.screens.MemeLibraryScreen
 import com.example.ui.screens.OnboardingScreen
@@ -84,7 +85,18 @@ fun NexvoroAiAppRoot(
     val backStack by viewModel.backStack.collectAsStateWithLifecycle()
     val currentScreen = backStack.lastOrNull() ?: AppScreen.HOME
     val bannerMessage by viewModel.bannerMessage.collectAsStateWithLifecycle()
+    val userSettings by viewModel.userSettings.collectAsStateWithLifecycle()
+    val isAppUnlocked by viewModel.isAppUnlocked.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
+
+    if (userSettings.appLockEnabled && !isAppUnlocked && currentScreen != AppScreen.SPLASH) {
+        NexvoroAppLockOverlay(
+            useDeviceCredential = userSettings.appLockUseDeviceCredential,
+            onVerifyPin = { pin -> viewModel.verifyAppLockPin(pin) },
+            onUnlocked = { viewModel.unlockAppSession() }
+        )
+        return
+    }
 
     LaunchedEffect(bannerMessage) {
         val msg = bannerMessage
@@ -156,7 +168,7 @@ fun NexvoroAiAppRoot(
             AppScreen.SUBSCRIPTION -> SubscriptionScreen(viewModel, innerPadding)
             AppScreen.SETTINGS -> SettingsScreen(viewModel, innerPadding)
             AppScreen.HELP_SUPPORT -> HelpAndSupportScreen(viewModel, innerPadding)
-            AppScreen.JARVIS_HUB -> JarvisHudScreen(viewModel, innerPadding)
+            AppScreen.NEXVORO_HUB -> NexvoroHudScreen(viewModel, innerPadding)
             AppScreen.FLOP_DOCTOR -> FlopDoctorScreen(viewModel, innerPadding)
             AppScreen.SCRIPT_DOCS -> ScriptAndDocsScreen(viewModel, innerPadding)
             AppScreen.LIVE_COPILOT -> LiveStreamCoPilotScreen(viewModel, innerPadding)

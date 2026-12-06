@@ -50,7 +50,7 @@ class ExampleUnitTest {
     }
 
     @Test
-    fun nexvoroWakeWordFilter_acceptsNexvoroAndRejectsJarvis() {
+    fun nexvoroWakeWordFilter_acceptsHeyNexvoroAndRejectsOtherAssistants() {
         val acceptedEn = NexvoroWakeWordFilter.evaluateSpokenUtterance("Hey Nexvoro what is the latest gaming news?", true)
         assertTrue(acceptedEn is WakeWordResult.Accepted)
         assertEquals("what is the latest gaming news?", (acceptedEn as WakeWordResult.Accepted).cleanedCommand)
@@ -58,11 +58,11 @@ class ExampleUnitTest {
         val acceptedBn = NexvoroWakeWordFilter.evaluateSpokenUtterance("নেক্সবোরো আজকের খবর বলো", true)
         assertTrue(acceptedBn is WakeWordResult.Accepted)
 
-        val rejectedJarvis = NexvoroWakeWordFilter.evaluateSpokenUtterance("Hey Jarvis hi", false)
-        assertTrue(rejectedJarvis is WakeWordResult.IgnoredOtherName)
+        val rejectedSiri = NexvoroWakeWordFilter.evaluateSpokenUtterance("Hey Siri hi", false)
+        assertTrue(rejectedSiri is WakeWordResult.IgnoredOtherName)
 
-        val rejectedJarvisBn = NexvoroWakeWordFilter.evaluateSpokenUtterance("জার্ভিস হ্যালো", true)
-        assertTrue(rejectedJarvisBn is WakeWordResult.IgnoredOtherName)
+        val rejectedAlexa = NexvoroWakeWordFilter.evaluateSpokenUtterance("Alexa hello", true)
+        assertTrue(rejectedAlexa is WakeWordResult.IgnoredOtherName)
 
         val ignoredCasual = NexvoroWakeWordFilter.evaluateSpokenUtterance("Hi hello", true)
         assertTrue(ignoredCasual is WakeWordResult.IgnoredNoWakeWord)

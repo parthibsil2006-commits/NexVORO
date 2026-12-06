@@ -129,5 +129,24 @@ interface NexvoroDao {
 
     @Query("DELETE FROM nexvoro_chat_logs")
     suspend fun clearChatLogs()
+
+    // Persistent Owner Memory (Name, Preferences, Routine, Notes)
+    @Query("SELECT * FROM nexvoro_memories ORDER BY updatedAtMs DESC")
+    fun observeMemories(): Flow<List<NexvoroMemoryEntity>>
+
+    @Query("SELECT * FROM nexvoro_memories ORDER BY updatedAtMs DESC")
+    suspend fun getAllMemories(): List<NexvoroMemoryEntity>
+
+    @Query("SELECT * FROM nexvoro_memories WHERE LOWER(memoryKey) = LOWER(:key) LIMIT 1")
+    suspend fun findMemoryByKey(key: String): NexvoroMemoryEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertMemory(memory: NexvoroMemoryEntity): Long
+
+    @Query("DELETE FROM nexvoro_memories WHERE id = :id")
+    suspend fun deleteMemory(id: Long)
+
+    @Query("DELETE FROM nexvoro_memories")
+    suspend fun clearMemories()
 }
 

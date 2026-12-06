@@ -105,7 +105,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
-import com.example.data.ai.JarvisActionType
+import com.example.data.ai.NexvoroActionType
 import com.example.data.local.NexvoroVoiceProfile
 import com.example.data.media.NexvoroInlineSpeechController
 import com.example.data.media.NexvoroVoiceHelper
@@ -157,7 +157,7 @@ fun AdminPanelScreen(
     val exports by viewModel.exports.collectAsStateWithLifecycle()
     val docs by viewModel.savedDocuments.collectAsStateWithLifecycle()
     val schedules by viewModel.scheduledPublishes.collectAsStateWithLifecycle()
-    val webSearchEnabled by viewModel.jarvisWebSearchEnabled.collectAsStateWithLifecycle()
+    val webSearchEnabled by viewModel.nexvoroWebSearchEnabled.collectAsStateWithLifecycle()
     val cacheBytes by viewModel.cacheSizeBytes.collectAsStateWithLifecycle()
     val settings by viewModel.userSettings.collectAsStateWithLifecycle()
     val isAdultOrFounder by viewModel.isAgeAdultOrFounder.collectAsStateWithLifecycle()
@@ -444,7 +444,7 @@ fun AdminPanelScreen(
                             }
                             Switch(
                                 checked = webSearchEnabled,
-                                onCheckedChange = { viewModel.toggleJarvisWebSearch() },
+                                onCheckedChange = { viewModel.toggleNexvoroWebSearch() },
                                 colors = SwitchDefaults.colors(checkedThumbColor = VoidBlack, checkedTrackColor = ElectricCyan)
                             )
                         }
@@ -455,8 +455,8 @@ fun AdminPanelScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
-                                Text("Strict \"NEXVORO\" Wake-Word Guard", style = MaterialTheme.typography.bodyMedium, color = TextPrimary)
-                                Text("Only reply when called NEXVORO (ignore Jarvis/chatter)", style = MaterialTheme.typography.labelSmall, color = TextSecondary)
+                                Text("Strict \"Hey Nexvoro\" Wake-Word Guard", style = MaterialTheme.typography.bodyMedium, color = TextPrimary)
+                                Text("Only reply when called Hey Nexvoro / Nexvoro", style = MaterialTheme.typography.labelSmall, color = TextSecondary)
                             }
                             Switch(
                                 checked = settings.wakeWordOnlyEnabled,
@@ -513,7 +513,7 @@ fun AdminPanelScreen(
                                 Text("Publish Timers", color = NeonEmerald)
                             }
                             OutlinedButton(
-                                onClick = { viewModel.navigateTo(AppScreen.JARVIS_HUB) },
+                                onClick = { viewModel.navigateTo(AppScreen.NEXVORO_HUB) },
                                 modifier = Modifier.weight(1f)
                             ) {
                                 Icon(Icons.Filled.Psychology, contentDescription = null, tint = NeonViolet, modifier = Modifier.size(16.dp))
@@ -534,9 +534,9 @@ fun VoiceConversationScreen(
     viewModel: NexvoroViewModel,
     contentPadding: PaddingValues
 ) {
-    val messages by viewModel.jarvisMessages.collectAsStateWithLifecycle()
-    val isThinking by viewModel.jarvisThinking.collectAsStateWithLifecycle()
-    val speakEvent by viewModel.jarvisSpeakEvent.collectAsStateWithLifecycle()
+    val messages by viewModel.nexvoroMessages.collectAsStateWithLifecycle()
+    val isThinking by viewModel.nexvoroThinking.collectAsStateWithLifecycle()
+    val speakEvent by viewModel.nexvoroSpeakEvent.collectAsStateWithLifecycle()
     val settings by viewModel.userSettings.collectAsStateWithLifecycle()
     val context = LocalContext.current
 
@@ -551,29 +551,36 @@ fun VoiceConversationScreen(
     var customPitch by remember(settings.voicePitch) { mutableFloatStateOf(settings.voicePitch) }
     var customRate by remember(settings.voiceRate) { mutableFloatStateOf(settings.voiceRate) }
 
-    // Headless zero-popup background SpeechRecognizer controller!
+    var ttsEngine by remember { mutableStateOf<TextToSpeech?>(null) }
+
+    // Headless zero-popup background SpeechRecognizer controller with instant barge-in interrupt!
     val speechController = remember(context) {
-        NexvoroInlineSpeechController(context) { rawTranscript ->
-            when (val res = viewModel.handleSpokenVoiceUtterance(rawTranscript)) {
-                is WakeWordResult.Accepted -> {
-                    wakeNotice = ""
-                }
-                is WakeWordResult.IgnoredOtherName -> {
-                    wakeNotice = "Ignored \"${res.detectedName}\" — call me NEXVORO!"
-                }
-                is WakeWordResult.IgnoredNoWakeWord -> {
-                    wakeNotice = "Background active — say \"Nexvoro\" to wake me"
+        NexvoroInlineSpeechController(
+            context = context,
+            onSpeechBargeIn = {
+                ttsEngine?.stop()
+                isSpeaking = false
+            },
+            onFinalTranscript = { rawTranscript ->
+                when (val res = viewModel.handleSpokenVoiceUtterance(rawTranscript)) {
+                    is WakeWordResult.Accepted -> {
+                        wakeNotice = ""
+                    }
+                    is WakeWordResult.IgnoredOtherName -> {
+                        wakeNotice = "Ignored \"${res.detectedName}\" — call me Nexvoro AI!"
+                    }
+                    is WakeWordResult.IgnoredNoWakeWord -> {
+                        wakeNotice = "Background active — say \"Hey Nexvoro\" to wake me"
+                    }
                 }
             }
-        }
+        )
     }
 
     val isMicListening by speechController.isListening.collectAsStateWithLifecycle()
     val rawAudioLevel by speechController.audioLevel.collectAsStateWithLifecycle()
     val partialTranscript by speechController.partialText.collectAsStateWithLifecycle()
     val micStatus by speechController.statusMessage.collectAsStateWithLifecycle()
-
-    var ttsEngine by remember { mutableStateOf<TextToSpeech?>(null) }
 
     fun startSilentBackgroundMic() {
         val (_, bcp47) = VOICE_STUDIO_LANGUAGES[selectedLangIdx]
@@ -690,7 +697,7 @@ fun VoiceConversationScreen(
             NexvoroVoiceHelper.applyVoiceSettings(ttsEngine, settings, ev.localeTag)
             ttsEngine?.speak(ev.text, TextToSpeech.QUEUE_FLUSH, null, "nexvoro_live_tts")
         }
-        viewModel.consumeJarvisSpeakEvent()
+        viewModel.consumeNexvoroSpeakEvent()
     }
 
     LaunchedEffect(selectedLangIdx, ttsEngine) {
@@ -883,7 +890,7 @@ fun VoiceConversationScreen(
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Text(
-                            text = if (settings.wakeWordOnlyEnabled) "Wake-Word: \"NEXVORO\" Only" else "Direct Listen (Ignores Jarvis)",
+                            text = if (settings.wakeWordOnlyEnabled) "Wake-Word: \"Hey Nexvoro\" Only" else "Direct Listen (Tap to Interrupt)",
                             style = MaterialTheme.typography.labelMedium,
                             color = TextSecondary
                         )
@@ -966,13 +973,13 @@ fun VoiceConversationScreen(
                         color = TextPrimary,
                         maxLines = 8
                     )
-                    if (lastNexvoroMsg != null && lastNexvoroMsg.action != JarvisActionType.NONE) {
+                    if (lastNexvoroMsg != null && lastNexvoroMsg.action != NexvoroActionType.NONE) {
                         Spacer(Modifier.height(10.dp))
                         OutlinedButton(
                             onClick = {
                                 speechController.stopListening()
                                 ttsEngine?.stop()
-                                viewModel.executeJarvisAction(lastNexvoroMsg.action, lastNexvoroMsg.suggestedScheduleHours)
+                                viewModel.executeNexvoroAction(lastNexvoroMsg.action, lastNexvoroMsg.suggestedScheduleHours)
                             },
                             modifier = Modifier.fillMaxWidth()
                         ) {
@@ -1009,7 +1016,7 @@ fun VoiceConversationScreen(
                     val text = liveChatInput.trim()
                     if (text.isNotBlank()) {
                         speechController.stopListening()
-                        viewModel.sendJarvisCommand(text, channel = "CHAT")
+                        viewModel.sendNexvoroCommand(text, channel = "CHAT")
                         liveChatInput = ""
                     }
                 },

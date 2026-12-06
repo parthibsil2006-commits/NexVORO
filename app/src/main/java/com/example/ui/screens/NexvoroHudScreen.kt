@@ -3,7 +3,6 @@ package com.example.ui.screens
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.graphics.BitmapFactory
 import android.net.Uri
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
@@ -54,18 +53,22 @@ import androidx.compose.material.icons.automirrored.filled.VolumeOff
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AttachFile
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.AutoFixHigh
 import androidx.compose.material.icons.filled.Bolt
+import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Description
+import androidx.compose.material.icons.filled.DocumentScanner
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.LiveTv
+import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.MicOff
 import androidx.compose.material.icons.filled.Movie
@@ -74,6 +77,7 @@ import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Translate
+import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.AssistChipDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -113,12 +117,9 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.example.data.ai.JarvisActionType
+import com.example.data.ai.NexvoroActionType
 import com.example.data.local.NexvoroVoiceProfile
 import com.example.data.media.NexvoroInlineSpeechController
 import com.example.data.media.NexvoroVoiceHelper
@@ -132,6 +133,10 @@ import com.example.ui.TranslationUiState
 import com.example.ui.components.CyberBadgePill
 import com.example.ui.components.CyberGlassCard
 import com.example.ui.components.CyberPrimaryButton
+import com.example.ui.components.NexvoroAgentPanel
+import com.example.ui.components.NexvoroConfirmationBanner
+import com.example.ui.components.NexvoroMemoryPanel
+import com.example.ui.components.NexvoroSkillsHubPanel
 import com.example.ui.components.NexvoroTopBar
 import com.example.ui.theme.AlertCrimson
 import com.example.ui.theme.CyberAmber
@@ -146,6 +151,9 @@ import com.example.ui.theme.NeonViolet
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
 import com.example.ui.theme.VoidBlack
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import kotlin.math.PI
 import kotlin.math.sin
 
@@ -168,33 +176,43 @@ private val TRANSLATOR_TARGET_LANGUAGES = listOf(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun JarvisHudScreen(
+fun NexvoroHudScreen(
     viewModel: NexvoroViewModel,
     contentPadding: PaddingValues
 ) {
-    val messages by viewModel.jarvisMessages.collectAsStateWithLifecycle()
-    val isThinking by viewModel.jarvisThinking.collectAsStateWithLifecycle()
+    val messages by viewModel.nexvoroMessages.collectAsStateWithLifecycle()
+    val isThinking by viewModel.nexvoroThinking.collectAsStateWithLifecycle()
     val autoEditState by viewModel.autoEditState.collectAsStateWithLifecycle()
     val aiMediaGenState by viewModel.aiMediaGenState.collectAsStateWithLifecycle()
-    val speakEvent by viewModel.jarvisSpeakEvent.collectAsStateWithLifecycle()
+    val speakEvent by viewModel.nexvoroSpeakEvent.collectAsStateWithLifecycle()
     val activeProject by viewModel.activeProject.collectAsStateWithLifecycle()
-    val webSearchEnabled by viewModel.jarvisWebSearchEnabled.collectAsStateWithLifecycle()
-    val attachment by viewModel.jarvisAttachment.collectAsStateWithLifecycle()
+    val webSearchEnabled by viewModel.nexvoroWebSearchEnabled.collectAsStateWithLifecycle()
+    val attachment by viewModel.nexvoroAttachment.collectAsStateWithLifecycle()
     val translationState by viewModel.translationState.collectAsStateWithLifecycle()
     val settings by viewModel.userSettings.collectAsStateWithLifecycle()
     val matureModeActive by viewModel.effectiveMatureModeEnabled.collectAsStateWithLifecycle()
     val chatSessions by viewModel.chatSessions.collectAsStateWithLifecycle()
     val activeSessionId by viewModel.activeChatSessionId.collectAsStateWithLifecycle()
     val proCodingMode by viewModel.proCodingModeEnabled.collectAsStateWithLifecycle()
+    val allSkills by viewModel.allSkills.collectAsStateWithLifecycle()
+    val disabledSkillIds by viewModel.disabledSkillIds.collectAsStateWithLifecycle()
+    val pinnedSkillIds by viewModel.pinnedSkillIds.collectAsStateWithLifecycle()
+    val savedMemories by viewModel.savedMemories.collectAsStateWithLifecycle()
+    val pendingConfirmation by viewModel.pendingConfirmation.collectAsStateWithLifecycle()
+    val activeAgentPlan by viewModel.activeAgentPlan.collectAsStateWithLifecycle()
+    val isAgentPlanning by viewModel.isAgentPlanning.collectAsStateWithLifecycle()
 
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
 
     var commandInput by remember { mutableStateOf("") }
     var voiceReplyEnabled by remember { mutableStateOf(true) }
-    var selectedMicLangIdx by remember { mutableIntStateOf(0) } // Default English
+    var selectedMicLangIdx by remember { mutableIntStateOf(0) }
     var showTranslatorPanel by remember { mutableStateOf(false) }
     var showHistoryPanel by remember { mutableStateOf(false) }
+    var showSkillsPanel by remember { mutableStateOf(false) }
+    var showMemoryPanel by remember { mutableStateOf(false) }
+    var showAgentPanel by remember { mutableStateOf(false) }
     var showMediaCreatorPanel by remember { mutableStateOf(false) }
     var mediaCreatorPrompt by remember { mutableStateOf("") }
     var historySearch by remember { mutableStateOf("") }
@@ -203,29 +221,35 @@ fun JarvisHudScreen(
     var wakeNotice by remember { mutableStateOf("") }
     val listState = rememberLazyListState()
 
-    // Headless zero-popup inline SpeechRecognizer running smoothly in background of chat!
+    var ttsEngine by remember { mutableStateOf<TextToSpeech?>(null) }
+
+    // Headless zero-popup inline SpeechRecognizer with instant barge-in interrupt while Nexvoro speaks!
     val speechController = remember(context) {
-        NexvoroInlineSpeechController(context) { rawTranscript ->
-            when (val res = viewModel.handleSpokenVoiceUtterance(rawTranscript)) {
-                is WakeWordResult.Accepted -> {
-                    wakeNotice = ""
-                }
-                is WakeWordResult.IgnoredOtherName -> {
-                    wakeNotice = "Ignored \"${res.detectedName}\" — say \"Nexvoro\"!"
-                }
-                is WakeWordResult.IgnoredNoWakeWord -> {
-                    wakeNotice = "Silent mic active — say \"Nexvoro\" to wake me"
+        NexvoroInlineSpeechController(
+            context = context,
+            onSpeechBargeIn = {
+                ttsEngine?.stop()
+            },
+            onFinalTranscript = { rawTranscript ->
+                when (val res = viewModel.handleSpokenVoiceUtterance(rawTranscript)) {
+                    is WakeWordResult.Accepted -> {
+                        wakeNotice = ""
+                    }
+                    is WakeWordResult.IgnoredOtherName -> {
+                        wakeNotice = "Ignored \"${res.detectedName}\" — say \"Hey Nexvoro\"!"
+                    }
+                    is WakeWordResult.IgnoredNoWakeWord -> {
+                        wakeNotice = "Silent mic active — say \"Hey Nexvoro\" to wake me"
+                    }
                 }
             }
-        }
+        )
     }
 
     val isMicListening by speechController.isListening.collectAsStateWithLifecycle()
     val audioLevel by speechController.audioLevel.collectAsStateWithLifecycle()
     val partialTranscript by speechController.partialText.collectAsStateWithLifecycle()
 
-    // Real Android On-Device TextToSpeech with Custom Male / Natural Female / Custom Voice Helper
-    var ttsEngine by remember { mutableStateOf<TextToSpeech?>(null) }
     DisposableEffect(context) {
         var engine: TextToSpeech? = null
         engine = TextToSpeech(context) { status ->
@@ -260,7 +284,7 @@ fun JarvisHudScreen(
                 NexvoroVoiceHelper.applyVoiceSettings(ttsEngine, settings, ev.localeTag)
                 ttsEngine?.speak(ev.text, TextToSpeech.QUEUE_FLUSH, null, "nexvoro_ai_tts")
             }
-            viewModel.consumeJarvisSpeakEvent()
+            viewModel.consumeNexvoroSpeakEvent()
         }
     }
 
@@ -303,18 +327,49 @@ fun JarvisHudScreen(
         }
     }
 
+    // Skill 4: Real Camera Vision Capture (with runtime CAMERA permission)
+    val cameraCaptureLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.TakePicturePreview()
+    ) { bmp ->
+        if (bmp != null) {
+            viewModel.attachBitmapForNexvoro(bmp, "Camera Vision Shot")
+        }
+    }
+
+    val cameraPermLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            cameraCaptureLauncher.launch(null)
+        } else {
+            viewModel.showBanner("Allow Camera permission to capture photos for Vision & OCR.")
+        }
+    }
+
+    fun launchCameraVision() {
+        val hasPerm = ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.CAMERA
+        ) == PackageManager.PERMISSION_GRANTED
+        if (hasPerm) {
+            cameraCaptureLauncher.launch(null)
+        } else {
+            cameraPermLauncher.launch(Manifest.permission.CAMERA)
+        }
+    }
+
     // Zero-permission Photo Picker for Vision / OCR / Image Understanding
     val imagePickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
     ) { uri ->
-        if (uri != null) viewModel.attachImageForJarvis(uri)
+        if (uri != null) viewModel.attachImageForNexvoro(uri)
     }
 
     // Zero-permission SAF Document Picker for PDF / TXT / Notes reading
     val docPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri ->
-        if (uri != null) viewModel.attachDocumentForJarvis(uri)
+        if (uri != null) viewModel.attachDocumentForNexvoro(uri)
     }
 
     val infinite = rememberInfiniteTransition(label = "nexvoroOrb")
@@ -334,17 +389,32 @@ fun JarvisHudScreen(
             .background(VoidBlack)
             .padding(contentPadding)
     ) {
+        val activeSkillCount = allSkills.count { it.id !in disabledSkillIds }
         NexvoroTopBar(
-            title = "NEXVORO AI",
-            subtitle = if (proCodingMode) "Pro Coding Architect • Chat History & Live" else "Personal AI • History, Coding & Live",
+            title = "Nexvoro AI",
+            subtitle = if (proCodingMode) {
+                "Pro Coding • $activeSkillCount Skills • ${savedMemories.size} Memories"
+            } else {
+                "$activeSkillCount Skills • ${savedMemories.size} Memories • Voice & Phone Control"
+            },
             actions = {
+                IconButton(
+                    onClick = { showSkillsPanel = !showSkillsPanel },
+                    modifier = Modifier.testTag("nexvoro_skills_topbar_toggle")
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Bolt,
+                        contentDescription = "Open Nexvoro Skills Matrix",
+                        tint = if (showSkillsPanel || pinnedSkillIds.isNotEmpty()) NeonEmerald else ElectricCyan
+                    )
+                }
                 IconButton(
                     onClick = { showHistoryPanel = !showHistoryPanel },
                     modifier = Modifier.testTag("nexvoro_history_toggle")
                 ) {
                     Icon(
                         imageVector = Icons.Filled.History,
-                        contentDescription = "Open ChatGPT/Grok-style Chat History",
+                        contentDescription = "Open Chat History",
                         tint = if (showHistoryPanel) CyberAmber else ElectricCyan
                     )
                 }
@@ -357,17 +427,17 @@ fun JarvisHudScreen(
                 ) {
                     Icon(
                         imageVector = Icons.Filled.GraphicEq,
-                        contentDescription = "Open NEXVORO Live Voice & Screen Fix",
+                        contentDescription = "Open Nexvoro Live Voice",
                         tint = NeonEmerald
                     )
                 }
                 IconButton(
-                    onClick = { viewModel.toggleJarvisWebSearch() },
-                    modifier = Modifier.testTag("jarvis_web_search_toggle")
+                    onClick = { viewModel.toggleNexvoroWebSearch() },
+                    modifier = Modifier.testTag("nexvoro_web_search_toggle")
                 ) {
                     Icon(
                         imageVector = Icons.Filled.Public,
-                        contentDescription = "Toggle Live Web & News Search",
+                        contentDescription = "Toggle Live Web, Weather & News Search",
                         tint = if (webSearchEnabled) NeonEmerald else TextSecondary
                     )
                 }
@@ -376,18 +446,27 @@ fun JarvisHudScreen(
                         voiceReplyEnabled = !voiceReplyEnabled
                         if (!voiceReplyEnabled) ttsEngine?.stop()
                     },
-                    modifier = Modifier.testTag("jarvis_tts_toggle")
+                    modifier = Modifier.testTag("nexvoro_tts_toggle")
                 ) {
                     Icon(
                         imageVector = if (voiceReplyEnabled) Icons.AutoMirrored.Filled.VolumeUp else Icons.AutoMirrored.Filled.VolumeOff,
-                        contentDescription = "Toggle NEXVORO voice reply",
+                        contentDescription = "Toggle Nexvoro AI voice reply",
                         tint = if (voiceReplyEnabled) ElectricCyan else TextSecondary
                     )
                 }
             }
         )
 
-        // ChatGPT / Grok-Style Multi-Thread Chat & Voice History Panel
+        // Sensitive Action 1-Tap Confirmation Banner (Calls, SMS, Email, Public Upload, Delete)
+        pendingConfirmation?.let { pending ->
+            NexvoroConfirmationBanner(
+                pending = pending,
+                onConfirm = { viewModel.confirmPendingSensitiveAction() },
+                onCancel = { viewModel.cancelPendingSensitiveAction() }
+            )
+        }
+
+        // Chat & Voice History Panel
         AnimatedVisibility(visible = showHistoryPanel) {
             val filteredSessions = remember(chatSessions, historySearch) {
                 if (historySearch.isBlank()) chatSessions
@@ -434,7 +513,7 @@ fun JarvisHudScreen(
                 Spacer(Modifier.height(8.dp))
                 if (filteredSessions.isEmpty()) {
                     Text(
-                        "No saved threads yet — start talking or chatting with NEXVORO and every conversation is saved automatically.",
+                        "No saved threads yet — start talking or chatting with Nexvoro AI and every conversation is saved automatically.",
                         style = MaterialTheme.typography.bodySmall,
                         color = TextSecondary
                     )
@@ -466,7 +545,7 @@ fun JarvisHudScreen(
                             ) {
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
-                                        text = session.title.ifBlank { "NEXVORO Conversation" },
+                                        text = session.title.ifBlank { "Nexvoro AI Conversation" },
                                         style = MaterialTheme.typography.labelLarge,
                                         color = if (isActive) ElectricCyan else TextPrimary,
                                         maxLines = 1,
@@ -491,7 +570,52 @@ fun JarvisHudScreen(
             }
         }
 
-        // Holographic NEXVORO Core Header + Quick Modes
+        // Skill 1: Persistent Room Memory Panel
+        AnimatedVisibility(visible = showMemoryPanel) {
+            NexvoroMemoryPanel(
+                memories = savedMemories,
+                onAddMemory = { key, cat, value -> viewModel.saveMemory(key, cat, value) },
+                onDeleteMemory = { viewModel.deleteMemory(it) },
+                onClearAll = { viewModel.clearMemories() },
+                onClose = { showMemoryPanel = false }
+            )
+        }
+
+        // Skill 5: Autonomous Multi-Step Agent Task Planner Panel
+        AnimatedVisibility(visible = showAgentPanel) {
+            NexvoroAgentPanel(
+                activePlan = activeAgentPlan,
+                isPlanning = isAgentPlanning,
+                onStartGoal = { viewModel.startAgentGoal(it) },
+                onApproveStep = { viewModel.approveAgentStep(it) },
+                onSkipStep = { viewModel.skipAgentStep(it) },
+                onClearPlan = { viewModel.clearAgentPlan() },
+                onClose = { showAgentPanel = false }
+            )
+        }
+
+        // Modular 16+ SKILL.md Matrix Panel
+        AnimatedVisibility(visible = showSkillsPanel) {
+            NexvoroSkillsHubPanel(
+                skills = allSkills,
+                disabledSkillIds = disabledSkillIds,
+                pinnedSkillIds = pinnedSkillIds,
+                onToggleEnabled = { viewModel.toggleSkillEnabled(it) },
+                onTogglePinned = { viewModel.toggleSkillPinned(it) },
+                onRunSamplePrompt = { skill ->
+                    if (skill.id !in pinnedSkillIds) viewModel.toggleSkillPinned(skill.id)
+                    showSkillsPanel = false
+                    viewModel.sendNexvoroCommand(skill.samplePrompt)
+                },
+                onCreateCustomSkill = { name, cat, tag, triggers, body ->
+                    viewModel.createCustomSkill(name, cat, tag, triggers, body)
+                },
+                onDeleteCustomSkill = { viewModel.deleteCustomSkill(it) },
+                onClose = { showSkillsPanel = false }
+            )
+        }
+
+        // Holographic Nexvoro AI Core Header + Quick Modes
         Surface(
             modifier = Modifier
                 .fillMaxWidth()
@@ -522,7 +646,7 @@ fun JarvisHudScreen(
                         }
                         Icon(
                             imageVector = Icons.Filled.Psychology,
-                            contentDescription = "NEXVORO AI Core",
+                            contentDescription = "Nexvoro AI Core",
                             tint = ElectricCyan,
                             modifier = Modifier.size(20.dp)
                         )
@@ -533,12 +657,12 @@ fun JarvisHudScreen(
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             Text(
-                                text = if (isThinking) "THINKING..." else "NEXVORO ONLINE",
+                                text = if (isThinking) "THINKING..." else "NEXVORO AI ONLINE",
                                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                                 color = ElectricCyan
                             )
                             CyberBadgePill(
-                                label = if (webSearchEnabled) "WEB & NEWS ON" else "WEB OFF",
+                                label = if (webSearchEnabled) "WEB & WEATHER" else "WEB OFF",
                                 accentColor = if (webSearchEnabled) NeonEmerald else TextSecondary
                             )
                             if (matureModeActive) {
@@ -547,7 +671,7 @@ fun JarvisHudScreen(
                         }
                         Text(
                             text = activeProject?.let { "Active Video: ${it.title}" }
-                                ?: "Say \"Nexvoro\" anytime • Voice: ${settings.voiceProfile.displayName}",
+                                ?: "Say \"Hey Nexvoro\" • Voice: ${settings.voiceProfile.displayName}",
                             style = MaterialTheme.typography.labelSmall,
                             color = TextSecondary,
                             maxLines = 1,
@@ -583,8 +707,82 @@ fun JarvisHudScreen(
                     }
                 }
 
-                // Direct Executable Studio & Personal Command Chips
+                // Direct Executable Personal Butler, Memory, Agent, Skills & Studio Chips
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    item {
+                        FilterChip(
+                            selected = showMemoryPanel,
+                            onClick = { showMemoryPanel = !showMemoryPanel },
+                            label = { Text("Memory (${savedMemories.size})", style = MaterialTheme.typography.labelSmall) },
+                            leadingIcon = {
+                                Icon(
+                                    Icons.Filled.Memory,
+                                    contentDescription = null,
+                                    tint = if (showMemoryPanel) VoidBlack else NeonViolet,
+                                    modifier = Modifier.size(15.dp)
+                                )
+                            },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = NeonViolet,
+                                selectedLabelColor = VoidBlack
+                            ),
+                            modifier = Modifier.testTag("nexvoro_chip_memory")
+                        )
+                    }
+                    item {
+                        FilterChip(
+                            selected = showAgentPanel || activeAgentPlan != null,
+                            onClick = { showAgentPanel = !showAgentPanel },
+                            label = { Text("Agent Tasks", style = MaterialTheme.typography.labelSmall) },
+                            leadingIcon = {
+                                Icon(
+                                    Icons.Filled.AutoAwesome,
+                                    contentDescription = null,
+                                    tint = if (showAgentPanel || activeAgentPlan != null) VoidBlack else CyberAmber,
+                                    modifier = Modifier.size(15.dp)
+                                )
+                            },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = CyberAmber,
+                                selectedLabelColor = VoidBlack
+                            ),
+                            modifier = Modifier.testTag("nexvoro_chip_agent_tasks")
+                        )
+                    }
+                    item {
+                        FilterChip(
+                            selected = showSkillsPanel || pinnedSkillIds.isNotEmpty(),
+                            onClick = { showSkillsPanel = !showSkillsPanel },
+                            label = {
+                                Text(
+                                    "Skills (${allSkills.count { it.id !in disabledSkillIds }}/${allSkills.size})",
+                                    style = MaterialTheme.typography.labelSmall
+                                )
+                            },
+                            leadingIcon = {
+                                Icon(
+                                    Icons.Filled.Bolt,
+                                    contentDescription = null,
+                                    tint = if (showSkillsPanel || pinnedSkillIds.isNotEmpty()) VoidBlack else NeonEmerald,
+                                    modifier = Modifier.size(15.dp)
+                                )
+                            },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = NeonEmerald,
+                                selectedLabelColor = VoidBlack
+                            ),
+                            modifier = Modifier.testTag("nexvoro_chip_skills_matrix")
+                        )
+                    }
+                    item {
+                        AssistChip(
+                            onClick = { launchCameraVision() },
+                            label = { Text("Camera OCR", style = MaterialTheme.typography.labelSmall) },
+                            leadingIcon = { Icon(Icons.Filled.CameraAlt, contentDescription = null, tint = ElectricCyan, modifier = Modifier.size(15.dp)) },
+                            colors = AssistChipDefaults.assistChipColors(containerColor = CyberSurfaceElevated),
+                            modifier = Modifier.testTag("nexvoro_chip_camera_ocr")
+                        )
+                    }
                     item {
                         AssistChip(
                             onClick = { showMediaCreatorPanel = !showMediaCreatorPanel },
@@ -647,7 +845,7 @@ fun JarvisHudScreen(
                                 speechController.stopListening()
                                 viewModel.navigateTo(AppScreen.VOICE_STUDIO)
                             },
-                            label = { Text("NEXVORO Live", style = MaterialTheme.typography.labelSmall) },
+                            label = { Text("Nexvoro Live", style = MaterialTheme.typography.labelSmall) },
                             leadingIcon = { Icon(Icons.Filled.GraphicEq, contentDescription = null, tint = NeonEmerald, modifier = Modifier.size(15.dp)) },
                             colors = AssistChipDefaults.assistChipColors(containerColor = CyberSurfaceElevated),
                             modifier = Modifier.testTag("nexvoro_chip_live_voice")
@@ -659,16 +857,16 @@ fun JarvisHudScreen(
                             label = { Text("Translator", style = MaterialTheme.typography.labelSmall) },
                             leadingIcon = { Icon(Icons.Filled.Translate, contentDescription = null, tint = CyberAmber, modifier = Modifier.size(15.dp)) },
                             colors = AssistChipDefaults.assistChipColors(containerColor = CyberSurfaceElevated),
-                            modifier = Modifier.testTag("jarvis_chip_translate")
+                            modifier = Modifier.testTag("nexvoro_chip_translate")
                         )
                     }
                     item {
                         AssistChip(
-                            onClick = { viewModel.runJarvisAutoEdit("High-Retention Cyberpunk + Memes + Dynamic Zoom") },
+                            onClick = { viewModel.runNexvoroAutoEdit("High-Retention Cyberpunk + Memes + Dynamic Zoom") },
                             label = { Text("Auto-Edit Video", style = MaterialTheme.typography.labelSmall) },
                             leadingIcon = { Icon(Icons.Filled.AutoFixHigh, contentDescription = null, tint = ElectricCyan, modifier = Modifier.size(15.dp)) },
                             colors = AssistChipDefaults.assistChipColors(containerColor = CyberSurfaceElevated),
-                            modifier = Modifier.testTag("jarvis_chip_auto_edit")
+                            modifier = Modifier.testTag("nexvoro_chip_auto_edit")
                         )
                     }
                     item {
@@ -686,7 +884,7 @@ fun JarvisHudScreen(
                             label = { Text("Review & Schedule", style = MaterialTheme.typography.labelSmall) },
                             leadingIcon = { Icon(Icons.Filled.Schedule, contentDescription = null, tint = NeonEmerald, modifier = Modifier.size(15.dp)) },
                             colors = AssistChipDefaults.assistChipColors(containerColor = CyberSurfaceElevated),
-                            modifier = Modifier.testTag("jarvis_chip_schedule")
+                            modifier = Modifier.testTag("nexvoro_chip_schedule")
                         )
                     }
                     item {
@@ -695,7 +893,7 @@ fun JarvisHudScreen(
                             label = { Text("Flop Doctor", style = MaterialTheme.typography.labelSmall) },
                             leadingIcon = { Icon(Icons.Filled.Bolt, contentDescription = null, tint = CyberAmber, modifier = Modifier.size(15.dp)) },
                             colors = AssistChipDefaults.assistChipColors(containerColor = CyberSurfaceElevated),
-                            modifier = Modifier.testTag("jarvis_chip_flop_doctor")
+                            modifier = Modifier.testTag("nexvoro_chip_flop_doctor")
                         )
                     }
                     item {
@@ -704,7 +902,7 @@ fun JarvisHudScreen(
                             label = { Text("Scripts & Docs", style = MaterialTheme.typography.labelSmall) },
                             leadingIcon = { Icon(Icons.Filled.Description, contentDescription = null, tint = NeonViolet, modifier = Modifier.size(15.dp)) },
                             colors = AssistChipDefaults.assistChipColors(containerColor = CyberSurfaceElevated),
-                            modifier = Modifier.testTag("jarvis_chip_scripts")
+                            modifier = Modifier.testTag("nexvoro_chip_scripts")
                         )
                     }
                     item {
@@ -713,7 +911,7 @@ fun JarvisHudScreen(
                             label = { Text("Live Co-Pilot", style = MaterialTheme.typography.labelSmall) },
                             leadingIcon = { Icon(Icons.Filled.LiveTv, contentDescription = null, tint = CyberMagenta, modifier = Modifier.size(15.dp)) },
                             colors = AssistChipDefaults.assistChipColors(containerColor = CyberSurfaceElevated),
-                            modifier = Modifier.testTag("jarvis_chip_live")
+                            modifier = Modifier.testTag("nexvoro_chip_live")
                         )
                     }
                 }
@@ -787,13 +985,13 @@ fun JarvisHudScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("NEXVORO AI Image & Video Creator", style = MaterialTheme.typography.titleMedium, color = CyberMagenta)
+                    Text("Nexvoro AI Image & Video Creator", style = MaterialTheme.typography.titleMedium, color = CyberMagenta)
                     IconButton(onClick = { showMediaCreatorPanel = false }, modifier = Modifier.size(32.dp)) {
                         Icon(Icons.Filled.Close, contentDescription = "Close creator", tint = TextSecondary)
                     }
                 }
                 Text(
-                    "Describe any image or cinematic AI video (in English, Bengali, or Hindi). Or just ask NEXVORO directly in chat/voice!",
+                    "Describe any image or cinematic AI video (in English, Bengali, or Hindi), or ask Nexvoro AI directly in chat/voice.",
                     style = MaterialTheme.typography.bodySmall,
                     color = TextSecondary
                 )
@@ -881,7 +1079,7 @@ fun JarvisHudScreen(
                     icon = Icons.Filled.Translate,
                     isLoading = translationState is TranslationUiState.Loading,
                     testTag = "translator_run_button",
-                    onClick = { viewModel.translateWithJarvis(translateInput, translateTargetLang) }
+                    onClick = { viewModel.translateWithNexvoro(translateInput, translateTargetLang) }
                 )
                 when (val ts = translationState) {
                     is TranslationUiState.Success -> {
@@ -897,7 +1095,7 @@ fun JarvisHudScreen(
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             OutlinedButton(
                                 onClick = {
-                                    viewModel.speakTextWithJarvis(ts.result.translatedText, ts.result.voiceLocaleTag)
+                                    viewModel.speakTextWithNexvoro(ts.result.translatedText, ts.result.voiceLocaleTag)
                                 }
                             ) {
                                 Icon(Icons.AutoMirrored.Filled.VolumeUp, contentDescription = null, tint = ElectricCyan, modifier = Modifier.size(16.dp))
@@ -923,7 +1121,7 @@ fun JarvisHudScreen(
             }
         }
 
-        // NEXVORO Conversation Log
+        // Nexvoro AI Conversation Log
         LazyColumn(
             state = listState,
             modifier = Modifier
@@ -964,7 +1162,7 @@ fun JarvisHudScreen(
                                 )
                                 if (!msg.isUser) {
                                     IconButton(
-                                        onClick = { viewModel.speakTextWithJarvis(msg.text.take(400), msg.voiceLocaleTag) },
+                                        onClick = { viewModel.speakTextWithNexvoro(msg.text.take(400), msg.voiceLocaleTag) },
                                         modifier = Modifier.size(28.dp)
                                     ) {
                                         Icon(
@@ -973,6 +1171,36 @@ fun JarvisHudScreen(
                                             tint = ElectricCyan,
                                             modifier = Modifier.size(16.dp)
                                         )
+                                    }
+                                }
+                            }
+
+                            if (!msg.isUser && msg.activeSkillNames.isNotEmpty()) {
+                                Spacer(Modifier.height(4.dp))
+                                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    items(msg.activeSkillNames) { skillName ->
+                                        Row(
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(8.dp))
+                                                .background(NeonEmerald.copy(alpha = 0.14f))
+                                                .border(1.dp, NeonEmerald.copy(alpha = 0.45f), RoundedCornerShape(8.dp))
+                                                .padding(horizontal = 7.dp, vertical = 2.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Filled.Bolt,
+                                                contentDescription = null,
+                                                tint = NeonEmerald,
+                                                modifier = Modifier.size(11.dp)
+                                            )
+                                            Spacer(Modifier.width(3.dp))
+                                            Text(
+                                                text = skillName,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = NeonEmerald,
+                                                maxLines = 1
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -1024,7 +1252,7 @@ fun JarvisHudScreen(
                                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                         if (!msg.generatedVideoPath.isNullOrBlank()) {
                                             OutlinedButton(
-                                                onClick = { viewModel.openGeneratedVideoInStudio(msg.generatedVideoPath, "NEXVORO AI Video") },
+                                                onClick = { viewModel.openGeneratedVideoInStudio(msg.generatedVideoPath, "Nexvoro AI Video") },
                                                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
                                             ) {
                                                 Icon(Icons.Filled.Movie, contentDescription = null, tint = NeonEmerald, modifier = Modifier.size(15.dp))
@@ -1059,10 +1287,10 @@ fun JarvisHudScreen(
                                 }
                             }
 
-                            // Live Web & News Source Links
+                            // Live Weather, News & Web Source Links
                             if (msg.webSources.isNotEmpty()) {
                                 Spacer(Modifier.height(8.dp))
-                                Text("Live News & Web Sources", style = MaterialTheme.typography.labelSmall, color = NeonEmerald)
+                                Text("Live Weather, News & Web Sources", style = MaterialTheme.typography.labelSmall, color = NeonEmerald)
                                 Spacer(Modifier.height(4.dp))
                                 msg.webSources.forEach { src ->
                                     Row(
@@ -1092,11 +1320,11 @@ fun JarvisHudScreen(
                                 }
                             }
 
-                            if (!msg.isUser && msg.action != JarvisActionType.NONE) {
+                            if (!msg.isUser && msg.action != NexvoroActionType.NONE) {
                                 Spacer(Modifier.height(8.dp))
                                 OutlinedButton(
-                                    onClick = { viewModel.executeJarvisAction(msg.action, msg.suggestedScheduleHours) },
-                                    modifier = Modifier.testTag("jarvis_execute_${msg.action.name}")
+                                    onClick = { viewModel.executeNexvoroAction(msg.action, msg.suggestedScheduleHours) },
+                                    modifier = Modifier.testTag("nexvoro_execute_${msg.action.name}")
                                 ) {
                                     Icon(Icons.Filled.Bolt, contentDescription = null, tint = NeonEmerald, modifier = Modifier.size(16.dp))
                                     Spacer(Modifier.width(6.dp))
@@ -1109,7 +1337,7 @@ fun JarvisHudScreen(
                                 LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                     items(msg.followUpSuggestions) { suggestion ->
                                         AssistChip(
-                                            onClick = { viewModel.sendJarvisCommand(suggestion) },
+                                            onClick = { viewModel.sendNexvoroCommand(suggestion) },
                                             label = {
                                                 Text(
                                                     text = suggestion,
@@ -1138,7 +1366,7 @@ fun JarvisHudScreen(
                             CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = ElectricCyan)
                             Spacer(Modifier.width(10.dp))
                             Text(
-                                if (webSearchEnabled) "NEXVORO is browsing live news & preparing answer..." else "NEXVORO is preparing your answer...",
+                                if (webSearchEnabled) "Nexvoro AI is checking live web & preparing reply..." else "Nexvoro AI is preparing reply...",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = ElectricCyan
                             )
@@ -1156,7 +1384,7 @@ fun JarvisHudScreen(
                 statusText = when {
                     partialTranscript.isNotBlank() -> partialTranscript
                     wakeNotice.isNotBlank() -> wakeNotice
-                    else -> if (settings.wakeWordOnlyEnabled) "Listening silently — say \"Nexvoro\"..." else "Listening silently in background..."
+                    else -> if (settings.wakeWordOnlyEnabled) "Listening silently — say \"Hey Nexvoro\"..." else "Listening silently — speak anytime to interrupt..."
                 },
                 onStop = {
                     speechController.stopListening()
@@ -1165,60 +1393,92 @@ fun JarvisHudScreen(
             )
         }
 
-        // Queued Attachment Preview Strip (Photo OCR or PDF/Doc Reader)
+        // Queued Attachment Preview Strip + 1-Tap Camera Vision ("Read Text (OCR)" & "Describe Photo")
         if (attachment != null) {
-            Row(
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .background(CyberSurfaceElevated)
-                    .padding(horizontal = 14.dp, vertical = 6.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                    .padding(horizontal = 14.dp, vertical = 6.dp)
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(
-                        imageVector = if (attachment?.bitmap != null) Icons.Filled.Image else Icons.Filled.Description,
-                        contentDescription = null,
-                        tint = CyberAmber,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    Text(
-                        text = "Attached: ${attachment?.displayName}",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = CyberAmber
-                    )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            imageVector = if (attachment?.bitmap != null) Icons.Filled.Image else Icons.Filled.Description,
+                            contentDescription = null,
+                            tint = CyberAmber,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = "Attached: ${attachment?.displayName}",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = CyberAmber
+                        )
+                    }
+                    IconButton(onClick = { viewModel.clearNexvoroAttachment() }, modifier = Modifier.size(32.dp)) {
+                        Icon(Icons.Filled.Close, contentDescription = "Remove attachment", tint = AlertCrimson, modifier = Modifier.size(16.dp))
+                    }
                 }
-                IconButton(onClick = { viewModel.clearJarvisAttachment() }, modifier = Modifier.size(32.dp)) {
-                    Icon(Icons.Filled.Close, contentDescription = "Remove attachment", tint = AlertCrimson, modifier = Modifier.size(16.dp))
+                if (attachment?.bitmap != null) {
+                    Spacer(Modifier.height(4.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        AssistChip(
+                            onClick = {
+                                viewModel.sendNexvoroCommand("Read and transcribe all text visible in this photo cleanly word-for-word (OCR).")
+                            },
+                            label = { Text("Read Text (OCR)", style = MaterialTheme.typography.labelSmall) },
+                            leadingIcon = { Icon(Icons.Filled.DocumentScanner, contentDescription = null, tint = NeonEmerald, modifier = Modifier.size(14.dp)) },
+                            modifier = Modifier.testTag("nexvoro_vision_ocr_btn")
+                        )
+                        AssistChip(
+                            onClick = {
+                                viewModel.sendNexvoroCommand("Describe what you see in this photo clearly and point out anything important.")
+                            },
+                            label = { Text("Describe Photo", style = MaterialTheme.typography.labelSmall) },
+                            leadingIcon = { Icon(Icons.Filled.Visibility, contentDescription = null, tint = ElectricCyan, modifier = Modifier.size(14.dp)) },
+                            modifier = Modifier.testTag("nexvoro_vision_describe_btn")
+                        )
+                    }
                 }
             }
         }
 
-        // Command Input + Photo/Doc Reader + Silent Background Animated Mic Button
+        // Command Input + Camera Vision + Gallery Photo + Doc Reader + Silent Background Animated Mic Button
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .background(CyberSurface)
                 .border(0.8.dp, CyberGlassBorder.copy(alpha = 0.5f))
-                .padding(horizontal = 8.dp, vertical = 8.dp),
+                .padding(horizontal = 6.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp)
+            horizontalArrangement = Arrangement.spacedBy(3.dp)
         ) {
+            IconButton(
+                onClick = { launchCameraVision() },
+                modifier = Modifier.size(38.dp).testTag("nexvoro_camera_vision_button")
+            ) {
+                Icon(Icons.Filled.CameraAlt, contentDescription = "Take camera photo for Vision & OCR", tint = NeonEmerald, modifier = Modifier.size(20.dp))
+            }
+
             IconButton(
                 onClick = {
                     imagePickerLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
                 },
-                modifier = Modifier.size(40.dp).testTag("jarvis_attach_image_button")
+                modifier = Modifier.size(38.dp).testTag("nexvoro_attach_image_button")
             ) {
-                Icon(Icons.Filled.Image, contentDescription = "Attach photo for NEXVORO vision & OCR", tint = ElectricCyan, modifier = Modifier.size(20.dp))
+                Icon(Icons.Filled.Image, contentDescription = "Attach photo for Nexvoro vision & OCR", tint = ElectricCyan, modifier = Modifier.size(20.dp))
             }
 
             IconButton(
                 onClick = {
                     docPickerLauncher.launch(arrayOf("application/pdf", "text/*"))
                 },
-                modifier = Modifier.size(40.dp).testTag("jarvis_attach_doc_button")
+                modifier = Modifier.size(38.dp).testTag("nexvoro_attach_doc_button")
             ) {
                 Icon(Icons.Filled.AttachFile, contentDescription = "Attach PDF or text document", tint = NeonViolet, modifier = Modifier.size(20.dp))
             }
@@ -1227,11 +1487,11 @@ fun JarvisHudScreen(
             IconButton(
                 onClick = { toggleInlineMic() },
                 modifier = Modifier
-                    .size(44.dp)
+                    .size(42.dp)
                     .clip(CircleShape)
                     .background(if (isMicListening) NeonEmerald.copy(alpha = 0.25f) else NeonViolet.copy(alpha = 0.22f))
                     .border(1.4.dp, if (isMicListening) NeonEmerald else NeonViolet, CircleShape)
-                    .testTag("jarvis_voice_mic_button")
+                    .testTag("nexvoro_voice_mic_button")
             ) {
                 Icon(
                     imageVector = if (isMicListening) Icons.Filled.GraphicEq else Icons.Filled.Mic,
@@ -1244,25 +1504,25 @@ fun JarvisHudScreen(
             OutlinedTextField(
                 value = commandInput,
                 onValueChange = { commandInput = it },
-                placeholder = { Text("Ask NEXVORO anything...", style = MaterialTheme.typography.bodySmall) },
+                placeholder = { Text("Ask Nexvoro AI anything...", style = MaterialTheme.typography.bodySmall) },
                 singleLine = true,
                 modifier = Modifier
                     .weight(1f)
-                    .testTag("jarvis_command_input")
+                    .testTag("nexvoro_command_input")
             )
 
             IconButton(
                 onClick = {
                     if ((commandInput.isNotBlank() || attachment != null) && !isThinking) {
-                        viewModel.sendJarvisCommand(commandInput)
+                        viewModel.sendNexvoroCommand(commandInput)
                         commandInput = ""
                     }
                 },
                 modifier = Modifier
-                    .size(44.dp)
+                    .size(42.dp)
                     .clip(CircleShape)
                     .background(ElectricCyan)
-                    .testTag("jarvis_send_button")
+                    .testTag("nexvoro_send_button")
             ) {
                 Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "Send command", tint = VoidBlack, modifier = Modifier.size(20.dp))
             }
@@ -1271,8 +1531,8 @@ fun JarvisHudScreen(
 }
 
 /**
- * Slim, silky-smooth lag-free animated waveform ribbon shown cleanly above the input box
- * when background inline mic is active — never covers the user's face or screen!
+ * Slim, lag-free animated waveform ribbon shown cleanly above the input box
+ * when background inline mic is active.
  */
 @Composable
 private fun NexvoroCompactVoiceRibbon(
@@ -1438,4 +1698,3 @@ private fun NexvoroFormattedMessageBody(
         }
     }
 }
-

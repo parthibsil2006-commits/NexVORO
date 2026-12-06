@@ -81,7 +81,11 @@ data class UserSettings(
     // Verified Google Account Session (First-Time Login & Strict Founder Admin Check)
     val signedInEmail: String = "",
     val signedInName: String = "",
-    val signedInPhotoUrl: String = ""
+    val signedInPhotoUrl: String = "",
+    // Safety & Privacy Lock (PIN / Device Fingerprint)
+    val appLockEnabled: Boolean = false,
+    val appLockPinHash: String = "",
+    val appLockUseDeviceCredential: Boolean = true
 ) {
     companion object {
         const val FREE_DAILY_AI_LIMIT = 5
@@ -116,6 +120,10 @@ class UserPreferencesRepository(private val context: Context) {
         val SIGNED_IN_EMAIL = stringPreferencesKey("signed_in_email")
         val SIGNED_IN_NAME = stringPreferencesKey("signed_in_name")
         val SIGNED_IN_PHOTO = stringPreferencesKey("signed_in_photo")
+
+        val APP_LOCK_ENABLED = booleanPreferencesKey("app_lock_enabled")
+        val APP_LOCK_PIN_HASH = stringPreferencesKey("app_lock_pin_hash")
+        val APP_LOCK_USE_DEVICE = booleanPreferencesKey("app_lock_use_device")
     }
 
     private fun todayStamp(): String =
@@ -154,7 +162,10 @@ class UserPreferencesRepository(private val context: Context) {
             matureCreatorModeEnabled = prefs[Keys.MATURE_CREATOR_MODE] ?: false,
             signedInEmail = prefs[Keys.SIGNED_IN_EMAIL].orEmpty(),
             signedInName = prefs[Keys.SIGNED_IN_NAME].orEmpty(),
-            signedInPhotoUrl = prefs[Keys.SIGNED_IN_PHOTO].orEmpty()
+            signedInPhotoUrl = prefs[Keys.SIGNED_IN_PHOTO].orEmpty(),
+            appLockEnabled = prefs[Keys.APP_LOCK_ENABLED] ?: false,
+            appLockPinHash = prefs[Keys.APP_LOCK_PIN_HASH].orEmpty(),
+            appLockUseDeviceCredential = prefs[Keys.APP_LOCK_USE_DEVICE] ?: true
         )
     }
 
@@ -255,6 +266,21 @@ class UserPreferencesRepository(private val context: Context) {
             prefs.remove(Keys.SIGNED_IN_EMAIL)
             prefs.remove(Keys.SIGNED_IN_NAME)
             prefs.remove(Keys.SIGNED_IN_PHOTO)
+        }
+    }
+
+    suspend fun saveAppLockConfig(enabled: Boolean, pinHash: String, useDeviceCredential: Boolean) {
+        context.nexvoroDataStore.edit { prefs ->
+            prefs[Keys.APP_LOCK_ENABLED] = enabled
+            prefs[Keys.APP_LOCK_PIN_HASH] = pinHash
+            prefs[Keys.APP_LOCK_USE_DEVICE] = useDeviceCredential
+        }
+    }
+
+    suspend fun disableAppLock() {
+        context.nexvoroDataStore.edit { prefs ->
+            prefs[Keys.APP_LOCK_ENABLED] = false
+            prefs.remove(Keys.APP_LOCK_PIN_HASH)
         }
     }
 }

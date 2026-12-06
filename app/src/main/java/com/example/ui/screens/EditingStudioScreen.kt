@@ -403,9 +403,9 @@ fun EditingStudioScreen(
                         }
                         Spacer(Modifier.width(8.dp))
                         OutlinedButton(
-                            onClick = { viewModel.runJarvisAutoEdit("Viral YouTube High-Retention + Scene-Matched Web Memes & Filters") },
+                            onClick = { viewModel.runNexvoroAutoEdit("Viral YouTube High-Retention + Scene-Matched Web Memes & Filters") },
                             enabled = autoEditState !is AutoEditUiState.Running,
-                            modifier = Modifier.testTag("studio_jarvis_auto_edit_button")
+                            modifier = Modifier.testTag("studio_nexvoro_auto_edit_button")
                         ) {
                             Icon(Icons.Filled.AutoFixHigh, contentDescription = null, tint = NeonEmerald, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(4.dp))

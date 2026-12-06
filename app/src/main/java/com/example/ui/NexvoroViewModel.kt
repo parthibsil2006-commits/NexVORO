@@ -8,13 +8,17 @@ import android.util.Log
 import androidx.core.content.FileProvider
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
-import com.example.data.ai.JarvisActionType
-import com.example.data.ai.JarvisAttachment
-import com.example.data.ai.JarvisMessage
+import com.example.data.ai.AgentStepStatus
 import com.example.data.ai.MemeSuggestionItem
+import com.example.data.ai.NexvoroActionType
+import com.example.data.ai.NexvoroAgentPlan
+import com.example.data.ai.NexvoroAgentStep
 import com.example.data.ai.NexvoroAiMediaGenerator
 import com.example.data.ai.NexvoroAiService
-import com.example.data.ai.NexvoroJarvisEngine
+import com.example.data.ai.NexvoroAssistantEngine
+import com.example.data.ai.NexvoroAttachment
+import com.example.data.ai.NexvoroMessage
+import com.example.data.ai.NexvoroPhonePayload
 import com.example.data.ai.SceneEditPlan
 import com.example.data.ai.SeoMetadataPack
 import com.example.data.ai.TranslationResult
@@ -27,6 +31,7 @@ import com.example.data.local.DetectedMomentEntity
 import com.example.data.local.ExportRecordEntity
 import com.example.data.local.GameCategory
 import com.example.data.local.NexvoroDatabase
+import com.example.data.local.NexvoroMemoryEntity
 import com.example.data.local.SavedDocumentEntity
 import com.example.data.local.ScheduledPublishEntity
 import com.example.data.local.TimelineClipEntity
@@ -39,6 +44,7 @@ import com.example.data.media.DeviceCapabilityInspector
 import com.example.data.media.DeviceHealthReport
 import com.example.data.media.ImportedVideoInfo
 import com.example.data.media.Media3VideoExporter
+import com.example.data.media.NexvoroPhoneController
 import com.example.data.media.NexvoroViralTrendResearcher
 import com.example.data.media.OriginalMemePreset
 import com.example.data.media.ProceduralSfxEngine
@@ -47,6 +53,7 @@ import com.example.data.media.ThumbnailGlowTheme
 import com.example.data.media.ThumbnailRenderer
 import com.example.data.media.TrendingVideoReference
 import com.example.data.media.VideoFrameAndAudioAnalyzer
+import com.example.ui.components.PendingSensitiveAction
 import com.example.data.youtube.AuthorizedAnalyticsSnapshot
 import com.example.data.youtube.AuthorizedYouTubeComment
 import com.example.data.youtube.ConnectedYouTubeChannel
@@ -56,6 +63,7 @@ import com.example.data.youtube.VerifiedGoogleAccount
 import com.example.data.youtube.YouTubeAuthFlowResult
 import com.example.data.youtube.YouTubeRepository
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -68,6 +76,7 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Calendar
@@ -95,7 +104,7 @@ enum class AppScreen(val routeId: String, val title: String) {
     SUBSCRIPTION("subscription", "Free & Pro Plans"),
     SETTINGS("settings", "Settings"),
     HELP_SUPPORT("help_support", "Help & Support"),
-    JARVIS_HUB("jarvis_hub", "NEXVORO AI"),
+    NEXVORO_HUB("nexvoro_hub", "Nexvoro AI"),
     FLOP_DOCTOR("flop_doctor", "Flop Doctor & Research"),
     SCRIPT_DOCS("script_docs", "Scripts & Docs Studio"),
     LIVE_COPILOT("live_copilot", "Live Stream Co-Pilot"),
@@ -146,9 +155,10 @@ sealed interface AiMediaGenUiState {
     data class Error(val message: String) : AiMediaGenUiState
 }
 
-data class JarvisSpeakEvent(
+data class NexvoroSpeakEvent(
     val text: String,
-    val localeTag: String = "en-US"
+    val localeTag: String = "en-US",
+    val id: Long = System.nanoTime()
 )
 
 sealed interface AiTextState {
@@ -212,7 +222,9 @@ class NexvoroViewModel(application: Application) : AndroidViewModel(application)
     private val sfxEngine = ProceduralSfxEngine(appContext)
     private val thumbnailRenderer = ThumbnailRenderer(appContext)
     private val aiService = NexvoroAiService()
-    private val jarvisEngine = NexvoroJarvisEngine()
+    private val assistantEngine = NexvoroAssistantEngine()
+    private val phoneController = NexvoroPhoneController(appContext)
+    private val skillRegistry = com.example.data.ai.NexvoroSkillRegistry(appContext)
     private val aiMediaGenerator = NexvoroAiMediaGenerator()
     private val viralTrendResearcher = NexvoroViralTrendResearcher()
     private val youtubeRepo = YouTubeRepository()
@@ -259,6 +271,9 @@ class NexvoroViewModel(application: Application) : AndroidViewModel(application)
     val scheduledPublishes: StateFlow<List<ScheduledPublishEntity>> = dao.observeScheduledPublishes()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
+    val savedMemories: StateFlow<List<NexvoroMemoryEntity>> = dao.observeMemories()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
     val userSettings: StateFlow<UserSettings> = prefsRepo.settingsFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), UserSettings())
 
@@ -297,24 +312,24 @@ class NexvoroViewModel(application: Application) : AndroidViewModel(application)
     private val _analyticsAdviceState = MutableStateFlow<AiTextState>(AiTextState.Idle)
     val analyticsAdviceState: StateFlow<AiTextState> = _analyticsAdviceState.asStateFlow()
 
-    // NEXVORO AI HUD, Voice, Live Screen/Camera Fix, Auto-Edit, Translator & Flop Doctor states
-    private val _jarvisMessages = MutableStateFlow(
+    // Nexvoro AI HUD, Voice, Memory, Phone Commands, Agent Tasks & Vision states
+    private val _nexvoroMessages = MutableStateFlow(
         listOf(
-            JarvisMessage(
+            NexvoroMessage(
                 isUser = false,
-                text = "Welcome back, PS PARTHIB. NEXVORO AI is online and ready for anything — Pro Coding, Math & Study Tutor, Live News & Web Research, Screen/Camera Troubleshooting, Video Auto-Edit, YouTube Growth, Scripts, and 100+ Languages. Say \"Nexvoro\" anytime or ask me anything!",
-                action = JarvisActionType.OPEN_STUDIO,
+                text = "Online and ready, PS PARTHIB. Say \"Hey Nexvoro\" or type a command — open apps, set alarms, search live weather & news, scan photos with OCR, run multi-step agent tasks, or code and edit videos.",
+                action = NexvoroActionType.OPEN_STUDIO,
                 actionNote = "Open Editing Studio",
                 voiceLocaleTag = "en-US",
                 followUpSuggestions = listOf(
-                    "Write a complete website or app code",
-                    "Today's top tech & gaming news",
-                    "Write a viral YouTube script in Bengali"
+                    "Set an alarm for 7:00 AM",
+                    "Today's weather & top news",
+                    "Remember my daily routine"
                 )
             )
         )
     )
-    val jarvisMessages: StateFlow<List<JarvisMessage>> = _jarvisMessages.asStateFlow()
+    val nexvoroMessages: StateFlow<List<NexvoroMessage>> = _nexvoroMessages.asStateFlow()
 
     val chatSessions: StateFlow<List<com.example.data.local.NexvoroChatSessionEntity>> = dao.observeChatSessions()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
@@ -325,20 +340,32 @@ class NexvoroViewModel(application: Application) : AndroidViewModel(application)
     private val _proCodingModeEnabled = MutableStateFlow(false)
     val proCodingModeEnabled: StateFlow<Boolean> = _proCodingModeEnabled.asStateFlow()
 
-    private val _jarvisThinking = MutableStateFlow(false)
-    val jarvisThinking: StateFlow<Boolean> = _jarvisThinking.asStateFlow()
+    private val _nexvoroThinking = MutableStateFlow(false)
+    val nexvoroThinking: StateFlow<Boolean> = _nexvoroThinking.asStateFlow()
 
-    private val _jarvisSpeakEvent = MutableStateFlow<JarvisSpeakEvent?>(null)
-    val jarvisSpeakEvent: StateFlow<JarvisSpeakEvent?> = _jarvisSpeakEvent.asStateFlow()
+    private val _nexvoroSpeakEvent = MutableStateFlow<NexvoroSpeakEvent?>(null)
+    val nexvoroSpeakEvent: StateFlow<NexvoroSpeakEvent?> = _nexvoroSpeakEvent.asStateFlow()
 
-    private val _jarvisLanguageMode = MutableStateFlow("AUTO_ENGLISH_DEFAULT")
-    val jarvisLanguageMode: StateFlow<String> = _jarvisLanguageMode.asStateFlow()
+    private val _nexvoroLanguageMode = MutableStateFlow("AUTO_ENGLISH_DEFAULT")
+    val nexvoroLanguageMode: StateFlow<String> = _nexvoroLanguageMode.asStateFlow()
 
-    private val _jarvisWebSearchEnabled = MutableStateFlow(true)
-    val jarvisWebSearchEnabled: StateFlow<Boolean> = _jarvisWebSearchEnabled.asStateFlow()
+    private val _nexvoroWebSearchEnabled = MutableStateFlow(true)
+    val nexvoroWebSearchEnabled: StateFlow<Boolean> = _nexvoroWebSearchEnabled.asStateFlow()
 
-    private val _jarvisAttachment = MutableStateFlow<JarvisAttachment?>(null)
-    val jarvisAttachment: StateFlow<JarvisAttachment?> = _jarvisAttachment.asStateFlow()
+    private val _nexvoroAttachment = MutableStateFlow<NexvoroAttachment?>(null)
+    val nexvoroAttachment: StateFlow<NexvoroAttachment?> = _nexvoroAttachment.asStateFlow()
+
+    private val _pendingConfirmation = MutableStateFlow<PendingSensitiveAction?>(null)
+    val pendingConfirmation: StateFlow<PendingSensitiveAction?> = _pendingConfirmation.asStateFlow()
+
+    private val _activeAgentPlan = MutableStateFlow<NexvoroAgentPlan?>(null)
+    val activeAgentPlan: StateFlow<NexvoroAgentPlan?> = _activeAgentPlan.asStateFlow()
+
+    private val _isAgentPlanning = MutableStateFlow(false)
+    val isAgentPlanning: StateFlow<Boolean> = _isAgentPlanning.asStateFlow()
+
+    private val _isAppUnlocked = MutableStateFlow(false)
+    val isAppUnlocked: StateFlow<Boolean> = _isAppUnlocked.asStateFlow()
 
     private val _translationState = MutableStateFlow<TranslationUiState>(TranslationUiState.Idle)
     val translationState: StateFlow<TranslationUiState> = _translationState.asStateFlow()
@@ -399,12 +426,28 @@ class NexvoroViewModel(application: Application) : AndroidViewModel(application)
     )
     val youtubeState: StateFlow<YouTubeUiState> = _youtubeState.asStateFlow()
 
+    // Modular 16+ SKILL.md Playbook System (Claude-style dynamic skills)
+    private val _allSkills = MutableStateFlow<List<com.example.data.ai.NexvoroSkill>>(emptyList())
+    val allSkills: StateFlow<List<com.example.data.ai.NexvoroSkill>> = _allSkills.asStateFlow()
+
+    private val _disabledSkillIds = MutableStateFlow<Set<String>>(emptySet())
+    val disabledSkillIds: StateFlow<Set<String>> = _disabledSkillIds.asStateFlow()
+
+    private val _pinnedSkillIds = MutableStateFlow<Set<String>>(emptySet())
+    val pinnedSkillIds: StateFlow<Set<String>> = _pinnedSkillIds.asStateFlow()
+
+    private val _lastActivatedSkills = MutableStateFlow<List<String>>(emptyList())
+    val lastActivatedSkills: StateFlow<List<String>> = _lastActivatedSkills.asStateFlow()
+
     // Toast / Snackbar banner
     private val _bannerMessage = MutableStateFlow<String?>(null)
     val bannerMessage: StateFlow<String?> = _bannerMessage.asStateFlow()
 
     init {
         refreshThumbnailPreview()
+        viewModelScope.launch(Dispatchers.IO) {
+            _allSkills.value = skillRegistry.loadAllSkills()
+        }
         viewModelScope.launch {
             runCatching {
                 val allLogs = dao.getAllChatLogs()
@@ -433,29 +476,29 @@ class NexvoroViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
-    private fun defaultWelcomeMessage() = JarvisMessage(
+    private fun defaultWelcomeMessage() = NexvoroMessage(
         isUser = false,
-        text = "Welcome back, PS PARTHIB. NEXVORO AI is online and ready for anything — Pro Coding, Math & Study Tutor, Live News & Web Research, Screen/Camera Troubleshooting, Video Auto-Edit, YouTube Growth, Scripts, and 100+ Languages. Every chat & voice session is saved automatically.",
-        action = JarvisActionType.OPEN_STUDIO,
+        text = "Online and ready, PS PARTHIB. Say \"Hey Nexvoro\" or type a command — open apps, set alarms, search live weather & news, scan photos with OCR, run multi-step agent tasks, or code and edit videos.",
+        action = NexvoroActionType.OPEN_STUDIO,
         actionNote = "Open Editing Studio",
         voiceLocaleTag = "en-US",
         followUpSuggestions = listOf(
-            "Write a complete website or app code",
-            "Today's top tech & gaming news",
-            "Write a viral YouTube script in Bengali"
+            "Set an alarm for 7:00 AM",
+            "Today's weather & top news",
+            "Remember my daily routine"
         )
     )
 
     private suspend fun loadMessagesForSessionInternal(sessionId: String) {
         val saved = dao.getChatLogsForSession(sessionId)
-        _jarvisMessages.value = if (saved.isNotEmpty()) {
+        _nexvoroMessages.value = if (saved.isNotEmpty()) {
             saved.map { log ->
-                JarvisMessage(
+                NexvoroMessage(
                     id = log.id,
                     isUser = log.isUser,
                     text = log.messageText,
-                    action = runCatching { JarvisActionType.valueOf(log.actionName) }
-                        .getOrDefault(JarvisActionType.NONE),
+                    action = runCatching { NexvoroActionType.valueOf(log.actionName) }
+                        .getOrDefault(NexvoroActionType.NONE),
                     actionNote = log.actionNote,
                     voiceLocaleTag = log.voiceLocaleTag,
                     attachmentBadge = log.attachmentBadge
@@ -471,15 +514,15 @@ class NexvoroViewModel(application: Application) : AndroidViewModel(application)
         _proCodingModeEnabled.value = next
         showBanner(
             if (next) "Pro Coding Mode ON — Principal Engineer code blocks active."
-            else "Pro Coding Mode OFF — Standard NEXVORO assistant active."
+            else "Pro Coding Mode OFF — Standard Nexvoro AI active."
         )
     }
 
     fun startNewChatSession() {
         val newId = "session_${System.currentTimeMillis()}"
         _activeChatSessionId.value = newId
-        _jarvisMessages.value = listOf(defaultWelcomeMessage())
-        showBanner("Started a new NEXVORO chat thread.")
+        _nexvoroMessages.value = listOf(defaultWelcomeMessage())
+        showBanner("Started a new Nexvoro AI chat thread.")
     }
 
     fun openChatSession(sessionId: String) {
@@ -579,7 +622,7 @@ class NexvoroViewModel(application: Application) : AndroidViewModel(application)
     fun createProjectFromImport(
         title: String,
         gameCategory: GameCategory,
-        autoRunJarvisEdit: Boolean = false
+        autoRunNexvoroEdit: Boolean = false
     ) {
         val info = _inspectedImport.value ?: return
         viewModelScope.launch {
@@ -609,10 +652,10 @@ class NexvoroViewModel(application: Application) : AndroidViewModel(application)
             _inspectedImport.value = null
             _analysisState.value = AnalysisUiState.Idle
             navigateTo(AppScreen.EDITING_STUDIO)
-            if (autoRunJarvisEdit) {
-                showBanner("Project created — launching NEXVORO Auto-Edit now!")
+            if (autoRunNexvoroEdit) {
+                showBanner("Project created — launching Nexvoro Auto-Edit now.")
                 kotlinx.coroutines.delay(180L)
-                runJarvisAutoEdit("High-Retention Cyberpunk + Funny Memes + Dynamic Zoom")
+                runNexvoroAutoEdit("High-Retention Cyberpunk + Funny Memes + Dynamic Zoom")
             } else {
                 showBanner("Project \"$cleanTitle\" ready in AI Editing Studio.")
             }
@@ -1482,8 +1525,8 @@ class NexvoroViewModel(application: Application) : AndroidViewModel(application)
         viewModelScope.launch {
             prefsRepo.setWakeWordOnly(enabled)
             showBanner(
-                if (enabled) "Wake-Word Guard ON — NEXVORO only replies when you call \"Nexvoro\"."
-                else "Direct Voice Mode ON — NEXVORO listens to all commands (still ignores Jarvis)."
+                if (enabled) "Wake-Word Guard ON — Nexvoro AI wakes when you say \"Hey Nexvoro\"."
+                else "Direct Voice Mode ON — Nexvoro AI responds directly to voice commands."
             )
         }
     }
@@ -1527,22 +1570,22 @@ class NexvoroViewModel(application: Application) : AndroidViewModel(application)
             wakeWordRequired = wakeRequired
         )
         if (result is com.example.data.media.WakeWordResult.Accepted) {
-            sendJarvisCommand(result.cleanedCommand, channel = "VOICE")
+            sendNexvoroCommand(result.cleanedCommand, channel = "VOICE")
         }
         return result
     }
 
     fun sendLiveVisualFixCommand(bitmap: Bitmap, spokenPrompt: String, sourceLabel: String) {
-        clearJarvisAttachment()
-        _jarvisAttachment.value = JarvisAttachment(
+        clearNexvoroAttachment()
+        _nexvoroAttachment.value = NexvoroAttachment(
             displayName = sourceLabel,
             mimeType = "image/jpeg",
             bitmap = bitmap
         )
         val prompt = spokenPrompt.trim().ifBlank {
-            "Inspect this live $sourceLabel carefully. Identify any error, problem, or setting issue shown and explain step-by-step how to fix it clearly."
+            "Inspect this live $sourceLabel carefully. Describe what you see, read any visible text, and fix any error shown."
         }
-        sendJarvisCommand(prompt, channel = "LIVE_VISUAL")
+        sendNexvoroCommand(prompt, channel = "LIVE_VISUAL")
     }
 
     fun exportCapturedChatTranscript() {
@@ -1583,48 +1626,58 @@ class NexvoroViewModel(application: Application) : AndroidViewModel(application)
         showBanner("Cleared ${com.example.data.media.formatFileSize(freed)} of temporary cache.")
     }
 
-    // --- JARVIS Command Core, Vision/Doc Reader, Translator, Auto-Edit & Schedule Engine ---
-    fun consumeJarvisSpeakEvent() {
-        _jarvisSpeakEvent.value = null
+    // --- Nexvoro AI Command Core, Memory, Vision/OCR, Phone Control, Agent Planner & Safety Lock ---
+    fun consumeNexvoroSpeakEvent() {
+        _nexvoroSpeakEvent.value = null
     }
 
-    fun speakTextWithJarvis(text: String, localeTag: String = "en-US") {
+    fun speakTextWithNexvoro(text: String, localeTag: String = "en-US") {
         if (text.isNotBlank()) {
-            _jarvisSpeakEvent.value = JarvisSpeakEvent(text, localeTag)
+            _nexvoroSpeakEvent.value = NexvoroSpeakEvent(text, localeTag)
         }
     }
 
-    fun setJarvisLanguageMode(mode: String) {
-        _jarvisLanguageMode.value = mode
+    fun setNexvoroLanguageMode(mode: String) {
+        _nexvoroLanguageMode.value = mode
     }
 
-    fun toggleJarvisWebSearch() {
-        _jarvisWebSearchEnabled.update { !it }
+    fun toggleNexvoroWebSearch() {
+        _nexvoroWebSearchEnabled.update { !it }
     }
 
-    fun clearJarvisAttachment() {
-        _jarvisAttachment.value?.bitmap?.let { runCatching { it.recycle() } }
-        _jarvisAttachment.value = null
+    fun clearNexvoroAttachment() {
+        _nexvoroAttachment.value?.bitmap?.let { runCatching { it.recycle() } }
+        _nexvoroAttachment.value = null
     }
 
-    fun attachImageForJarvis(uri: Uri) {
+    fun attachImageForNexvoro(uri: Uri) {
         viewModelScope.launch {
             val bmp = thumbnailRenderer.loadBitmapFromUri(uri)
             if (bmp != null) {
-                clearJarvisAttachment()
-                _jarvisAttachment.value = JarvisAttachment(
+                clearNexvoroAttachment()
+                _nexvoroAttachment.value = NexvoroAttachment(
                     displayName = uri.lastPathSegment?.takeLast(24) ?: "Attached Photo",
                     mimeType = "image/jpeg",
                     bitmap = bmp
                 )
-                showBanner("Photo attached — ask NEXVORO to read, translate, or fix it.")
+                showBanner("Photo attached — tap Read Text (OCR), Describe Photo, or ask a question.")
             } else {
                 showBanner("Could not read selected image.")
             }
         }
     }
 
-    fun attachDocumentForJarvis(uri: Uri) {
+    fun attachBitmapForNexvoro(bitmap: Bitmap, label: String = "Camera Photo") {
+        clearNexvoroAttachment()
+        _nexvoroAttachment.value = NexvoroAttachment(
+            displayName = label,
+            mimeType = "image/jpeg",
+            bitmap = bitmap
+        )
+        showBanner("Camera photo captured — tap Describe Photo, Read Text (OCR), or ask anything.")
+    }
+
+    fun attachDocumentForNexvoro(uri: Uri) {
         viewModelScope.launch {
             runCatching {
                 val mime = appContext.contentResolver.getType(uri) ?: "text/plain"
@@ -1634,35 +1687,35 @@ class NexvoroViewModel(application: Application) : AndroidViewModel(application)
                 if (bytes.size > 15 * 1024 * 1024) {
                     error("File exceeds 15 MB mobile AI limit.")
                 }
-                clearJarvisAttachment()
+                clearNexvoroAttachment()
                 if (mime == "application/pdf") {
-                    _jarvisAttachment.value = JarvisAttachment(
+                    _nexvoroAttachment.value = NexvoroAttachment(
                         displayName = name,
                         mimeType = "application/pdf",
                         rawBytes = bytes
                     )
                 } else {
                     val decoded = bytes.toString(Charsets.UTF_8)
-                    _jarvisAttachment.value = JarvisAttachment(
+                    _nexvoroAttachment.value = NexvoroAttachment(
                         displayName = name,
                         mimeType = mime,
                         extractedText = decoded
                     )
                 }
-                showBanner("Document \"$name\" ready for NEXVORO reading & summary.")
+                showBanner("Document \"$name\" ready for Nexvoro AI.")
             }.onFailure { err ->
                 showBanner("Could not read document: ${err.localizedMessage}")
             }
         }
     }
 
-    fun translateWithJarvis(sourceText: String, targetLanguage: String) {
+    fun translateWithNexvoro(sourceText: String, targetLanguage: String) {
         val clean = sourceText.trim()
         if (clean.isBlank()) return
         viewModelScope.launch {
             _translationState.value = TranslationUiState.Loading
             try {
-                val res = jarvisEngine.translateText(clean, targetLanguage)
+                val res = assistantEngine.translateText(clean, targetLanguage)
                 _translationState.value = TranslationUiState.Success(res)
             } catch (e: CancellationException) {
                 throw e
@@ -1672,17 +1725,258 @@ class NexvoroViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
-    fun sendJarvisCommand(rawCommand: String, channel: String = "CHAT") {
+    // --- Skill 1: Persistent Personal Memory (Room DB) ---
+    fun saveMemory(key: String, category: String, value: String, silent: Boolean = false) {
+        val cleanKey = key.trim().ifBlank { category.trim().ifBlank { "Note" } }
+        val cleanVal = value.trim()
+        if (cleanVal.isBlank()) return
+        val cleanCat = category.trim().ifBlank { "Preference" }
+        viewModelScope.launch {
+            val existing = dao.findMemoryByKey(cleanKey)
+            dao.upsertMemory(
+                NexvoroMemoryEntity(
+                    id = existing?.id ?: 0L,
+                    category = cleanCat,
+                    memoryKey = cleanKey,
+                    memoryValue = cleanVal,
+                    updatedAtMs = System.currentTimeMillis()
+                )
+            )
+            if (!silent) {
+                showBanner("Saved to Memory: $cleanKey")
+            }
+        }
+    }
+
+    fun deleteMemory(id: Long) {
+        viewModelScope.launch {
+            dao.deleteMemory(id)
+            showBanner("Removed memory entry.")
+        }
+    }
+
+    fun clearMemories() {
+        viewModelScope.launch {
+            dao.clearMemories()
+            showBanner("Cleared all personal memories.")
+        }
+    }
+
+    // --- Skill 6: Safety PIN / Fingerprint Lock & Private Data Controls ---
+    fun enableAppLock(pin: String, useDeviceCredential: Boolean) {
+        val clean = pin.filter { it.isDigit() }
+        if (clean.length !in 4..6) {
+            showBanner("Enter a 4 to 6 digit PIN.")
+            return
+        }
+        viewModelScope.launch {
+            val hash = NexvoroPhoneController.sha256Pin(clean)
+            prefsRepo.saveAppLockConfig(enabled = true, pinHash = hash, useDeviceCredential = useDeviceCredential)
+            _isAppUnlocked.value = true
+            showBanner("Safety PIN & Fingerprint Lock enabled.")
+        }
+    }
+
+    fun disableAppLock() {
+        viewModelScope.launch {
+            prefsRepo.disableAppLock()
+            _isAppUnlocked.value = true
+            showBanner("Safety Lock disabled.")
+        }
+    }
+
+    fun verifyAppLockPin(pin: String): Boolean {
+        val savedHash = userSettings.value.appLockPinHash
+        if (savedHash.isBlank()) return true
+        return NexvoroPhoneController.sha256Pin(pin.trim()) == savedHash
+    }
+
+    fun unlockAppSession() {
+        _isAppUnlocked.value = true
+    }
+
+    fun lockAppNow() {
+        if (userSettings.value.appLockEnabled) {
+            _isAppUnlocked.value = false
+        }
+    }
+
+    fun clearAllPrivateMemoryAndChats() {
+        viewModelScope.launch {
+            dao.clearMemories()
+            dao.clearChatLogs()
+            chatSessions.value.forEach { dao.deleteChatSession(it.sessionId) }
+            startNewChatSession()
+            showBanner("Cleared all private memories and chat history.")
+        }
+    }
+
+    private fun buildSensitiveActionDetail(
+        action: NexvoroActionType,
+        payload: NexvoroPhonePayload,
+        scheduleHours: Int
+    ): String = when (action) {
+        NexvoroActionType.CALL_CONTACT -> "Open Phone dialer for: ${payload.target.ifBlank { "selected contact" }}"
+        NexvoroActionType.SEND_MESSAGE -> "Draft SMS to ${payload.target.ifBlank { "recipient" }}: ${payload.detail.take(80)}"
+        NexvoroActionType.SEND_EMAIL -> "Draft email to ${payload.target.ifBlank { "recipient" }}: ${payload.detail.take(80)}"
+        NexvoroActionType.REVIEW_AND_SCHEDULE -> if (scheduleHours > 0) "Open Export Center to review & schedule YouTube post (+${scheduleHours}h)." else "Open Export Center to review before public YouTube upload."
+        NexvoroActionType.DELETE_DATA -> payload.detail.ifBlank { "Confirm before deleting saved private data." }
+        else -> payload.detail
+    }
+
+    fun confirmPendingSensitiveAction() {
+        val pending = _pendingConfirmation.value ?: return
+        _pendingConfirmation.value = null
+        executeNexvoroAction(
+            action = pending.action,
+            suggestedScheduleHours = pending.suggestedScheduleHours,
+            phonePayload = pending.phonePayload,
+            bypassConfirmation = true
+        )
+    }
+
+    fun cancelPendingSensitiveAction() {
+        _pendingConfirmation.value = null
+        showBanner("Cancelled sensitive action.")
+        _nexvoroSpeakEvent.value = NexvoroSpeakEvent("Cancelled.", "en-US")
+    }
+
+    // --- Skill 5: Autonomous Multi-Step Agent Tasks ---
+    fun startAgentGoal(goal: String) {
+        val clean = goal.trim()
+        if (clean.isBlank()) return
+        viewModelScope.launch {
+            _isAgentPlanning.value = true
+            try {
+                val plan = assistantEngine.generateAgentPlan(
+                    goal = clean,
+                    savedMemories = savedMemories.value,
+                    hasLoadedVideo = activeProject.value != null,
+                    isYouTubeConnected = _youtubeState.value.channel != null
+                )
+                _activeAgentPlan.value = plan
+                _nexvoroSpeakEvent.value = NexvoroSpeakEvent("Plan ready. Starting step 1.", "en-US")
+                advanceAgentPlanFrom(0)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                showBanner("Agent planner error: ${e.localizedMessage ?: "Check internet connection."}")
+            } finally {
+                _isAgentPlanning.value = false
+            }
+        }
+    }
+
+    private fun updateAgentStep(indexOneBased: Int, transform: (NexvoroAgentStep) -> NexvoroAgentStep) {
+        _activeAgentPlan.update { plan ->
+            plan?.copy(steps = plan.steps.map { s -> if (s.index == indexOneBased) transform(s) else s })
+        }
+    }
+
+    private suspend fun advanceAgentPlanFrom(startIdx: Int) {
+        val plan = _activeAgentPlan.value ?: return
+        for (i in startIdx until plan.steps.size) {
+            val currentStep = _activeAgentPlan.value?.steps?.getOrNull(i) ?: break
+            if (currentStep.status == AgentStepStatus.COMPLETED || currentStep.status == AgentStepStatus.SKIPPED) {
+                continue
+            }
+            if (currentStep.requiresConfirmation || currentStep.actionType.isSensitive) {
+                updateAgentStep(currentStep.index) {
+                    it.copy(
+                        status = AgentStepStatus.AWAITING_CONFIRMATION,
+                        resultSummary = "Waiting for your confirmation before executing."
+                    )
+                }
+                _nexvoroSpeakEvent.value = NexvoroSpeakEvent(
+                    "Step ${currentStep.index} needs your approval: ${currentStep.title}.",
+                    "en-US"
+                )
+                showBanner("Agent paused at Step ${currentStep.index} — tap Approve Step to continue.")
+                return
+            }
+            executeAgentStepInternal(currentStep)
+        }
+        showBanner("Agent goal finished.")
+        _nexvoroSpeakEvent.value = NexvoroSpeakEvent("All agent steps complete.", "en-US")
+    }
+
+    private suspend fun executeAgentStepInternal(step: NexvoroAgentStep) {
+        updateAgentStep(step.index) { it.copy(status = AgentStepStatus.RUNNING, resultSummary = "Executing...") }
+        runCatching {
+            if (step.actionType != NexvoroActionType.NONE) {
+                executeNexvoroAction(step.actionType, bypassConfirmation = true)
+            }
+            val stepRes = assistantEngine.processAssistantCommand(
+                command = "Execute agent step ${step.index} (${step.title}): ${step.instruction}",
+                activeProjectTitle = activeProject.value?.title,
+                hasLoadedVideo = activeProject.value != null,
+                hasExportedMp4 = exports.value.isNotEmpty(),
+                isYouTubeConnected = _youtubeState.value.channel != null,
+                conversationLanguageMode = _nexvoroLanguageMode.value,
+                webSearchEnabled = _nexvoroWebSearchEnabled.value,
+                attachment = null,
+                recentHistory = _nexvoroMessages.value,
+                savedMemories = savedMemories.value,
+                isMatureCreatorMode = effectiveMatureModeEnabled.value,
+                isFounderAdmin = isFounderAdmin,
+                proCodingMode = _proCodingModeEnabled.value
+            )
+            _nexvoroMessages.update {
+                it + NexvoroMessage(
+                    isUser = false,
+                    text = "Agent Step ${step.index} (${step.title}):\n${stepRes.replyText}",
+                    action = stepRes.action,
+                    actionNote = stepRes.actionSummary,
+                    voiceLocaleTag = stepRes.voiceLocaleTag,
+                    webSources = stepRes.webSources
+                )
+            }
+            updateAgentStep(step.index) {
+                it.copy(status = AgentStepStatus.COMPLETED, resultSummary = stepRes.replyText.take(140))
+            }
+        }.onFailure { err ->
+            updateAgentStep(step.index) {
+                it.copy(status = AgentStepStatus.FAILED, resultSummary = err.localizedMessage ?: "Step failed.")
+            }
+        }
+    }
+
+    fun approveAgentStep(stepIndex: Int) {
+        val plan = _activeAgentPlan.value ?: return
+        val idx = plan.steps.indexOfFirst { it.index == stepIndex }
+        if (idx < 0) return
+        val step = plan.steps[idx]
+        viewModelScope.launch {
+            executeAgentStepInternal(step)
+            advanceAgentPlanFrom(idx + 1)
+        }
+    }
+
+    fun skipAgentStep(stepIndex: Int) {
+        val plan = _activeAgentPlan.value ?: return
+        val idx = plan.steps.indexOfFirst { it.index == stepIndex }
+        if (idx < 0) return
+        updateAgentStep(stepIndex) { it.copy(status = AgentStepStatus.SKIPPED, resultSummary = "Skipped by user.") }
+        viewModelScope.launch {
+            advanceAgentPlanFrom(idx + 1)
+        }
+    }
+
+    fun clearAgentPlan() {
+        _activeAgentPlan.value = null
+    }
+
+    fun sendNexvoroCommand(rawCommand: String, channel: String = "CHAT") {
         val clean = rawCommand.trim()
-        val currentAttachment = _jarvisAttachment.value
+        val currentAttachment = _nexvoroAttachment.value
         if (clean.isBlank() && currentAttachment == null) return
-        val promptText = clean.ifBlank { "Please read, explain, and summarize this attached file." }
+        val promptText = clean.ifBlank { "Describe this attached photo or document and read any visible text." }
         val badge = currentAttachment?.displayName.orEmpty()
         val sessionId = _activeChatSessionId.value
         val effectiveChannel = if (_proCodingModeEnabled.value && channel == "CHAT") "CODE" else channel
 
-        _jarvisMessages.update {
-            it + JarvisMessage(
+        _nexvoroMessages.update {
+            it + NexvoroMessage(
                 isUser = true,
                 text = promptText,
                 attachmentBadge = badge
@@ -1714,27 +2008,46 @@ class NexvoroViewModel(application: Application) : AndroidViewModel(application)
                     )
                 )
             }
-            _jarvisThinking.value = true
+            _nexvoroThinking.value = true
             try {
-                val res = jarvisEngine.processJarvisCommand(
+                val selectedSkills = withContext(Dispatchers.IO) {
+                    skillRegistry.selectActiveSkills(
+                        query = promptText,
+                        disabledSkillIds = _disabledSkillIds.value,
+                        pinnedSkillIds = _pinnedSkillIds.value,
+                        proCodingMode = _proCodingModeEnabled.value,
+                        hasAttachment = currentAttachment != null
+                    )
+                }
+                val skillPromptBlock = skillRegistry.buildPromptInjectionBlock(selectedSkills)
+                _lastActivatedSkills.value = selectedSkills.map { it.name }
+
+                val res = assistantEngine.processAssistantCommand(
                     command = promptText,
                     activeProjectTitle = activeProject.value?.title,
                     hasLoadedVideo = activeProject.value != null,
                     hasExportedMp4 = exports.value.isNotEmpty(),
                     isYouTubeConnected = _youtubeState.value.channel != null,
-                    conversationLanguageMode = _jarvisLanguageMode.value,
-                    webSearchEnabled = _jarvisWebSearchEnabled.value,
+                    conversationLanguageMode = _nexvoroLanguageMode.value,
+                    webSearchEnabled = _nexvoroWebSearchEnabled.value,
                     attachment = currentAttachment,
-                    recentHistory = _jarvisMessages.value,
+                    recentHistory = _nexvoroMessages.value,
+                    savedMemories = savedMemories.value,
                     isMatureCreatorMode = effectiveMatureModeEnabled.value,
                     isFounderAdmin = isFounderAdmin,
-                    proCodingMode = _proCodingModeEnabled.value
+                    proCodingMode = _proCodingModeEnabled.value,
+                    activeSkills = selectedSkills,
+                    skillPromptBlock = skillPromptBlock
                 )
                 if (res.suggestedScheduleHours > 0) {
                     _preferredScheduleHours.value = res.suggestedScheduleHours
                 }
-                _jarvisMessages.update {
-                    it + JarvisMessage(
+                res.memoryCapture?.let { cap ->
+                    saveMemory(cap.key, cap.category, cap.value, silent = true)
+                    showBanner("Remembered: ${cap.key}")
+                }
+                _nexvoroMessages.update {
+                    it + NexvoroMessage(
                         isUser = false,
                         text = res.replyText,
                         action = res.action,
@@ -1742,7 +2055,8 @@ class NexvoroViewModel(application: Application) : AndroidViewModel(application)
                         voiceLocaleTag = res.voiceLocaleTag,
                         webSources = res.webSources,
                         suggestedScheduleHours = res.suggestedScheduleHours,
-                        followUpSuggestions = res.followUpSuggestions
+                        followUpSuggestions = res.followUpSuggestions,
+                        activeSkillNames = res.activeSkillNames
                     )
                 }
                 runCatching {
@@ -1769,29 +2083,110 @@ class NexvoroViewModel(application: Application) : AndroidViewModel(application)
                         )
                     )
                 }
-                _jarvisSpeakEvent.value = JarvisSpeakEvent(res.speakText, res.voiceLocaleTag)
-                clearJarvisAttachment()
+                _nexvoroSpeakEvent.value = NexvoroSpeakEvent(res.speakText, res.voiceLocaleTag)
+                clearNexvoroAttachment()
 
-                // Auto-trigger real AI Image or AI Video generation immediately if requested!
-                if (res.action == JarvisActionType.GENERATE_AI_IMAGE) {
-                    val imgPrompt = res.mediaPrompt.ifBlank { promptText }
-                    generateAiImageFromPrompt(imgPrompt, appendUserEcho = false)
-                } else if (res.action == JarvisActionType.GENERATE_AI_VIDEO) {
-                    val vidPrompt = res.mediaPrompt.ifBlank { promptText }
-                    generateAiVideoFromPrompt(vidPrompt, appendUserEcho = false)
+                // Butler execution policy: act immediately on safe commands; ask 1 confirmation before sensitive actions!
+                when {
+                    res.requiresConfirmation || res.action.isSensitive -> {
+                        if (res.action != NexvoroActionType.NONE) {
+                            _pendingConfirmation.value = PendingSensitiveAction(
+                                action = res.action,
+                                title = res.actionSummary.ifBlank { res.action.label },
+                                detail = buildSensitiveActionDetail(res.action, res.phonePayload, res.suggestedScheduleHours),
+                                phonePayload = res.phonePayload,
+                                suggestedScheduleHours = res.suggestedScheduleHours
+                            )
+                        }
+                    }
+                    res.action == NexvoroActionType.GENERATE_AI_IMAGE -> {
+                        val imgPrompt = res.mediaPrompt.ifBlank { promptText }
+                        generateAiImageFromPrompt(imgPrompt, appendUserEcho = false)
+                    }
+                    res.action == NexvoroActionType.GENERATE_AI_VIDEO -> {
+                        val vidPrompt = res.mediaPrompt.ifBlank { promptText }
+                        generateAiVideoFromPrompt(vidPrompt, appendUserEcho = false)
+                    }
+                    res.action in setOf(
+                        NexvoroActionType.OPEN_APP,
+                        NexvoroActionType.SET_ALARM,
+                        NexvoroActionType.SET_TIMER,
+                        NexvoroActionType.ADD_CALENDAR_EVENT,
+                        NexvoroActionType.AUTO_EDIT_VIDEO
+                    ) -> {
+                        executeNexvoroAction(
+                            action = res.action,
+                            suggestedScheduleHours = res.suggestedScheduleHours,
+                            phonePayload = res.phonePayload,
+                            bypassConfirmation = true
+                        )
+                    }
                 }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                Log.e(TAG, "NEXVORO command failed", e)
-                _jarvisMessages.update {
-                    it + JarvisMessage(
+                Log.e(TAG, "Nexvoro AI command failed", e)
+                _nexvoroMessages.update {
+                    it + NexvoroMessage(
                         isUser = false,
-                        text = "Boss, I hit a network/AI error: ${e.localizedMessage ?: "Check internet connection and retry."}"
+                        text = "Network or AI error: ${e.localizedMessage ?: "Check internet connection and retry."}"
                     )
                 }
             } finally {
-                _jarvisThinking.value = false
+                _nexvoroThinking.value = false
+            }
+        }
+    }
+
+    fun toggleSkillEnabled(skillId: String) {
+        _disabledSkillIds.update { current ->
+            if (skillId in current) current - skillId else current + skillId
+        }
+    }
+
+    fun toggleSkillPinned(skillId: String) {
+        _pinnedSkillIds.update { current ->
+            when {
+                skillId in current -> current - skillId
+                current.size >= 2 -> (current.drop(1) + skillId).toSet()
+                else -> current + skillId
+            }
+        }
+        // Automatically ensure pinned skill is enabled
+        _disabledSkillIds.update { it - skillId }
+    }
+
+    fun createCustomSkill(
+        name: String,
+        category: String,
+        tagline: String,
+        triggersCsv: String,
+        instructionsBody: String
+    ) {
+        viewModelScope.launch(Dispatchers.IO) {
+            skillRegistry.saveCustomSkill(
+                name = name,
+                category = category,
+                tagline = tagline,
+                triggersCsv = triggersCsv,
+                instructionsBody = instructionsBody
+            ).onSuccess { created ->
+                _allSkills.value = skillRegistry.loadAllSkills(forceReload = true)
+                _pinnedSkillIds.update { (it.toList().takeLast(1) + created.id).toSet() }
+                showBanner("Saved & pinned custom SKILL.md: ${created.name}")
+            }.onFailure { err ->
+                showBanner(err.message ?: "Could not save custom skill.")
+            }
+        }
+    }
+
+    fun deleteCustomSkill(skillId: String) {
+        viewModelScope.launch(Dispatchers.IO) {
+            if (skillRegistry.deleteCustomSkill(skillId)) {
+                _pinnedSkillIds.update { it - skillId }
+                _disabledSkillIds.update { it - skillId }
+                _allSkills.value = skillRegistry.loadAllSkills(forceReload = true)
+                showBanner("Deleted custom SKILL.md")
             }
         }
     }
@@ -1804,8 +2199,8 @@ class NexvoroViewModel(application: Application) : AndroidViewModel(application)
         }
         viewModelScope.launch {
             if (appendUserEcho) {
-                _jarvisMessages.update {
-                    it + JarvisMessage(isUser = true, text = "Generate AI Image: $clean")
+                _nexvoroMessages.update {
+                    it + NexvoroMessage(isUser = true, text = "Generate AI Image: $clean")
                 }
             }
             _aiMediaGenState.value = AiMediaGenUiState.Generating(
@@ -1816,8 +2211,8 @@ class NexvoroViewModel(application: Application) : AndroidViewModel(application)
             try {
                 val res = aiMediaGenerator.generateAiImage(appContext, clean)
                 _aiMediaGenState.value = AiMediaGenUiState.SuccessImage(res.filePath, res.prompt)
-                _jarvisMessages.update {
-                    it + JarvisMessage(
+                _nexvoroMessages.update {
+                    it + NexvoroMessage(
                         isUser = false,
                         text = "Here is your AI-generated image (${res.width}×${res.height}) for: \"${res.prompt}\"",
                         generatedImagePath = res.filePath,
@@ -1828,7 +2223,7 @@ class NexvoroViewModel(application: Application) : AndroidViewModel(application)
                     )
                 }
                 prefsRepo.recordAiUsage()
-                _jarvisSpeakEvent.value = JarvisSpeakEvent("Your AI image is ready, Parthib.", "en-US")
+                _nexvoroSpeakEvent.value = NexvoroSpeakEvent("Done. Your AI image is ready.", "en-US")
                 showBanner("AI Image created and saved!")
             } catch (e: CancellationException) {
                 throw e
@@ -1836,8 +2231,8 @@ class NexvoroViewModel(application: Application) : AndroidViewModel(application)
                 Log.e(TAG, "AI image generation failed", e)
                 val errMsg = e.localizedMessage ?: "AI image generation failed. Check network or Firebase Blaze quota."
                 _aiMediaGenState.value = AiMediaGenUiState.Error(errMsg)
-                _jarvisMessages.update {
-                    it + JarvisMessage(isUser = false, text = "AI Image error: $errMsg")
+                _nexvoroMessages.update {
+                    it + NexvoroMessage(isUser = false, text = "AI Image error: $errMsg")
                 }
             }
         }
@@ -1851,8 +2246,8 @@ class NexvoroViewModel(application: Application) : AndroidViewModel(application)
         }
         viewModelScope.launch {
             if (appendUserEcho) {
-                _jarvisMessages.update {
-                    it + JarvisMessage(isUser = true, text = "Generate AI Video: $clean")
+                _nexvoroMessages.update {
+                    it + NexvoroMessage(isUser = true, text = "Generate AI Video: $clean")
                 }
             }
             _aiMediaGenState.value = AiMediaGenUiState.Generating(
@@ -1874,7 +2269,7 @@ class NexvoroViewModel(application: Application) : AndroidViewModel(application)
                     dao.insertExport(
                         ExportRecordEntity(
                             projectId = activeProject.value?.id ?: 0L,
-                            projectTitle = "NEXVORO AI Video • ${clean.take(24)}",
+                            projectTitle = "Nexvoro AI Video • ${clean.take(24)}",
                             outputPath = res.videoFilePath,
                             formatLabel = "AI Video MP4 (720p • ${res.sceneCount} Scenes)",
                             fileSizeBytes = res.fileSizeBytes,
@@ -1882,8 +2277,8 @@ class NexvoroViewModel(application: Application) : AndroidViewModel(application)
                         )
                     )
                 }
-                _jarvisMessages.update {
-                    it + JarvisMessage(
+                _nexvoroMessages.update {
+                    it + NexvoroMessage(
                         isUser = false,
                         text = "Your AI Video MP4 (${res.durationMs / 1000}s, ${res.sceneCount} cinematic scenes) is ready! Tap below to play, share, or edit it in Studio.",
                         generatedImagePath = res.previewImagePath,
@@ -1895,7 +2290,7 @@ class NexvoroViewModel(application: Application) : AndroidViewModel(application)
                     )
                 }
                 prefsRepo.recordAiUsage()
-                _jarvisSpeakEvent.value = JarvisSpeakEvent("Your AI video is ready, Parthib.", "en-US")
+                _nexvoroSpeakEvent.value = NexvoroSpeakEvent("Done. Your AI video is ready.", "en-US")
                 showBanner("AI Video MP4 created & saved to Export Center!")
             } catch (e: CancellationException) {
                 throw e
@@ -1903,8 +2298,8 @@ class NexvoroViewModel(application: Application) : AndroidViewModel(application)
                 Log.e(TAG, "AI video generation failed", e)
                 val errMsg = e.localizedMessage ?: "AI video generation failed. Check network or Firebase Blaze quota."
                 _aiMediaGenState.value = AiMediaGenUiState.Error(errMsg)
-                _jarvisMessages.update {
-                    it + JarvisMessage(isUser = false, text = "AI Video error: $errMsg")
+                _nexvoroMessages.update {
+                    it + NexvoroMessage(isUser = false, text = "AI Video error: $errMsg")
                 }
             }
         }
@@ -1980,41 +2375,96 @@ class NexvoroViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
-    fun executeJarvisAction(action: JarvisActionType, suggestedScheduleHours: Int = 0) {
+    fun executeNexvoroAction(
+        action: NexvoroActionType,
+        suggestedScheduleHours: Int = 0,
+        phonePayload: NexvoroPhonePayload = NexvoroPhonePayload(),
+        bypassConfirmation: Boolean = false
+    ) {
         if (suggestedScheduleHours > 0) {
             _preferredScheduleHours.value = suggestedScheduleHours
         }
+        if (!bypassConfirmation && action.isSensitive) {
+            _pendingConfirmation.value = PendingSensitiveAction(
+                action = action,
+                title = action.label,
+                detail = buildSensitiveActionDetail(action, phonePayload, suggestedScheduleHours),
+                phonePayload = phonePayload,
+                suggestedScheduleHours = suggestedScheduleHours
+            )
+            return
+        }
         when (action) {
-            JarvisActionType.NONE -> Unit
-            JarvisActionType.AUTO_EDIT_VIDEO -> {
+            NexvoroActionType.NONE -> Unit
+            NexvoroActionType.AUTO_EDIT_VIDEO -> {
                 if (activeProject.value == null) {
-                    showBanner("Import a raw video first, then NEXVORO will auto-edit it!")
+                    showBanner("Import a raw video first, then Nexvoro AI will auto-edit it.")
                     navigateTo(AppScreen.IMPORT_GAMEPLAY)
                 } else {
-                    runJarvisAutoEdit("Viral YouTube High-Retention + Scene-Matched Web Memes & Filters")
+                    runNexvoroAutoEdit("Viral YouTube High-Retention + Scene-Matched Web Memes & Filters")
                 }
             }
-            JarvisActionType.OPEN_STUDIO -> navigateTo(AppScreen.EDITING_STUDIO)
-            JarvisActionType.OPEN_REELS -> navigateTo(AppScreen.SHORTS_GENERATOR)
-            JarvisActionType.OPEN_FLOP_DOCTOR -> navigateTo(AppScreen.FLOP_DOCTOR)
-            JarvisActionType.OPEN_SCRIPT_DOCS -> navigateTo(AppScreen.SCRIPT_DOCS)
-            JarvisActionType.OPEN_LIVE_COPILOT -> navigateTo(AppScreen.LIVE_COPILOT)
-            JarvisActionType.OPEN_THUMBNAIL -> navigateTo(AppScreen.THUMBNAIL_STUDIO)
-            JarvisActionType.OPEN_SEO -> navigateTo(AppScreen.SEO_ASSISTANT)
-            JarvisActionType.EXPORT_MP4 -> {
+            NexvoroActionType.OPEN_STUDIO -> navigateTo(AppScreen.EDITING_STUDIO)
+            NexvoroActionType.OPEN_REELS -> navigateTo(AppScreen.SHORTS_GENERATOR)
+            NexvoroActionType.OPEN_FLOP_DOCTOR -> navigateTo(AppScreen.FLOP_DOCTOR)
+            NexvoroActionType.OPEN_SCRIPT_DOCS -> navigateTo(AppScreen.SCRIPT_DOCS)
+            NexvoroActionType.OPEN_LIVE_COPILOT -> navigateTo(AppScreen.LIVE_COPILOT)
+            NexvoroActionType.OPEN_THUMBNAIL -> navigateTo(AppScreen.THUMBNAIL_STUDIO)
+            NexvoroActionType.OPEN_SEO -> navigateTo(AppScreen.SEO_ASSISTANT)
+            NexvoroActionType.EXPORT_MP4 -> {
                 navigateTo(AppScreen.EXPORT_CENTER)
                 exportActiveProject()
             }
-            JarvisActionType.REVIEW_AND_SCHEDULE -> {
-                navigateTo(AppScreen.EXPORT_CENTER)
+            NexvoroActionType.REVIEW_AND_SCHEDULE -> navigateTo(AppScreen.EXPORT_CENTER)
+            NexvoroActionType.OPEN_VOICE_LIVE -> navigateTo(AppScreen.VOICE_STUDIO)
+            NexvoroActionType.OPEN_YOUTUBE_STUDIO -> navigateTo(AppScreen.YOUTUBE_CONNECT)
+            NexvoroActionType.OPEN_PROJECTS -> navigateTo(AppScreen.PROJECTS)
+            NexvoroActionType.OPEN_ADMIN_PANEL -> navigateTo(AppScreen.ADMIN_PANEL)
+            NexvoroActionType.OPEN_MEME_SFX -> navigateTo(AppScreen.MEME_LIBRARY)
+            NexvoroActionType.GENERATE_AI_IMAGE -> showBanner("Use the AI Image prompt box or tell Nexvoro AI what image to create.")
+            NexvoroActionType.GENERATE_AI_VIDEO -> showBanner("Use the AI Video prompt box or tell Nexvoro AI what video to create.")
+            NexvoroActionType.OPEN_APP -> {
+                phoneController.openAppByName(phonePayload.target)
+                    .onSuccess { showBanner(it) }
+                    .onFailure { showBanner(it.message ?: "App not found.") }
             }
-            JarvisActionType.OPEN_VOICE_LIVE -> navigateTo(AppScreen.VOICE_STUDIO)
-            JarvisActionType.OPEN_YOUTUBE_STUDIO -> navigateTo(AppScreen.YOUTUBE_CONNECT)
-            JarvisActionType.OPEN_PROJECTS -> navigateTo(AppScreen.PROJECTS)
-            JarvisActionType.OPEN_ADMIN_PANEL -> navigateTo(AppScreen.ADMIN_PANEL)
-            JarvisActionType.OPEN_MEME_SFX -> navigateTo(AppScreen.MEME_LIBRARY)
-            JarvisActionType.GENERATE_AI_IMAGE -> showBanner("Use the AI Image prompt box or tell NEXVORO what image to create!")
-            JarvisActionType.GENERATE_AI_VIDEO -> showBanner("Use the AI Video prompt box or tell NEXVORO what video to create!")
+            NexvoroActionType.SET_ALARM -> {
+                val h = if (phonePayload.hour in 0..23) phonePayload.hour else 7
+                val m = phonePayload.minute.coerceIn(0, 59)
+                phoneController.setAlarm(h, m, phonePayload.detail)
+                    .onSuccess { showBanner(it) }
+                    .onFailure { showBanner(it.message ?: "Could not open Clock app.") }
+            }
+            NexvoroActionType.SET_TIMER -> {
+                val secs = if (phonePayload.durationSeconds > 0) phonePayload.durationSeconds else 300
+                phoneController.setTimer(secs, phonePayload.detail)
+                    .onSuccess { showBanner(it) }
+                    .onFailure { showBanner(it.message ?: "Could not start timer.") }
+            }
+            NexvoroActionType.ADD_CALENDAR_EVENT -> {
+                val delayMins = if (phonePayload.durationSeconds > 0) phonePayload.durationSeconds else 60
+                phoneController.addCalendarEvent(phonePayload.target, phonePayload.detail, delayMins)
+                    .onSuccess { showBanner(it) }
+                    .onFailure { showBanner(it.message ?: "Could not open Calendar.") }
+            }
+            NexvoroActionType.CALL_CONTACT -> {
+                phoneController.openDialer(phonePayload.target)
+                    .onSuccess { showBanner(it) }
+                    .onFailure { showBanner(it.message ?: "Could not open Phone dialer.") }
+            }
+            NexvoroActionType.SEND_MESSAGE -> {
+                phoneController.openSmsComposer(phonePayload.target, phonePayload.detail)
+                    .onSuccess { showBanner(it) }
+                    .onFailure { showBanner(it.message ?: "Could not open Messages app.") }
+            }
+            NexvoroActionType.SEND_EMAIL -> {
+                phoneController.openEmailComposer(phonePayload.target, "Message from Nexvoro AI", phonePayload.detail)
+                    .onSuccess { showBanner(it) }
+                    .onFailure { showBanner(it.message ?: "Could not open Email app.") }
+            }
+            NexvoroActionType.DELETE_DATA -> {
+                clearMemories()
+            }
         }
     }
 
@@ -2081,9 +2531,9 @@ class NexvoroViewModel(application: Application) : AndroidViewModel(application)
                         "Published live to YouTube! (Video ID: $ytId)"
                     }
                     _youtubeUploadState.value = YouTubeUploadUiState.Success(msg, ytId)
-                    _jarvisSpeakEvent.value = JarvisSpeakEvent(
-                        if (delayHours > 0) "Done Boss. Your video is uploaded and scheduled on YouTube to go public in $delayHours hours."
-                        else "Done Boss. Your approved video is now published to YouTube.",
+                    _nexvoroSpeakEvent.value = NexvoroSpeakEvent(
+                        if (delayHours > 0) "Done. Scheduled on YouTube for $delayHours hours from now."
+                        else "Done. Published to YouTube.",
                         "en-US"
                     )
                     showBanner(msg)
@@ -2121,11 +2571,11 @@ class NexvoroViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
-    fun runJarvisAutoEdit(vibe: String = "Viral YouTube High-Retention + Scene-Matched Web Memes & Filters") {
+    fun runNexvoroAutoEdit(vibe: String = "Viral YouTube High-Retention + Scene-Matched Web Memes & Filters") {
         val project = activeProject.value
         if (project == null || project.primaryVideoUri.isBlank()) {
-            _autoEditState.value = AutoEditUiState.Error("Import a raw unedited video first so NEXVORO can watch scenes, research YouTube trends, and auto-edit it.")
-            showBanner("Import a raw video first!")
+            _autoEditState.value = AutoEditUiState.Error("Import a raw unedited video first so Nexvoro AI can watch scenes, research YouTube trends, and auto-edit it.")
+            showBanner("Import a raw video first.")
             return
         }
         viewModelScope.launch {
@@ -2151,8 +2601,8 @@ class NexvoroViewModel(application: Application) : AndroidViewModel(application)
                     videoTitle = project.title
                 )
 
-                _autoEditState.value = AutoEditUiState.Running(0.58f, "Stage 3/5: NEXVORO Director matching memes, filters & cuts to each scene...")
-                val directive = jarvisEngine.generateAutoEditDirective(
+                _autoEditState.value = AutoEditUiState.Running(0.58f, "Stage 3/5: Nexvoro AI Director matching memes, filters & cuts to each scene...")
+                val directive = assistantEngine.generateAutoEditDirective(
                     videoTitle = project.title,
                     nicheName = nicheName,
                     editVibe = vibe,
@@ -2237,15 +2687,15 @@ class NexvoroViewModel(application: Application) : AndroidViewModel(application)
                     trendingSources = trendingRefs,
                     scenePlans = directive.scenePlans
                 )
-                _jarvisSpeakEvent.value = JarvisSpeakEvent(
-                    "Viral research and scene auto-edit complete, Parthib. I searched YouTube trends, analyzed your video scenes, downloaded the matching web meme and ${directive.downloadedFilterName} filter, and updated your timeline.",
+                _nexvoroSpeakEvent.value = NexvoroSpeakEvent(
+                    "Done. Auto-edit applied with ${directive.downloadedFilterName}.",
                     "en-US"
                 )
                 showBanner("Viral Trend Auto-Edit complete! Web meme & filter applied.")
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                Log.e(TAG, "NEXVORO Auto-Edit failed", e)
+                Log.e(TAG, "Nexvoro Auto-Edit failed", e)
                 _autoEditState.value = AutoEditUiState.Error(e.localizedMessage ?: "Auto-Edit failed. Check internet.")
             }
         }
@@ -2261,7 +2711,7 @@ class NexvoroViewModel(application: Application) : AndroidViewModel(application)
         viewModelScope.launch {
             _flopDoctorState.value = AiTextState.Loading
             try {
-                val res = jarvisEngine.streamFlopDoctorResearch(
+                val res = assistantEngine.streamFlopDoctorResearch(
                     videoTitle = videoTitle,
                     niche = niche,
                     observedSymptoms = symptoms,
@@ -2291,7 +2741,7 @@ class NexvoroViewModel(application: Application) : AndroidViewModel(application)
         viewModelScope.launch {
             _scriptDocState.value = AiTextState.Loading
             try {
-                val full = jarvisEngine.streamScriptOrDocument(
+                val full = assistantEngine.streamScriptOrDocument(
                     docType = docType,
                     topic = topic,
                     niche = niche,
@@ -2367,7 +2817,7 @@ class NexvoroViewModel(application: Application) : AndroidViewModel(application)
         viewModelScope.launch {
             _liveReplyState.value = AiTextState.Loading
             try {
-                val res = jarvisEngine.streamLiveChatAssist(
+                val res = assistantEngine.streamLiveChatAssist(
                     streamTitle = streamTitle,
                     viewerName = viewerName,
                     viewerMessage = viewerMsg,
@@ -2409,7 +2859,7 @@ class NexvoroViewModel(application: Application) : AndroidViewModel(application)
         }
         _liveAutoPilotEnabled.value = enabled
         showBanner(
-            if (enabled) "Live Chat Auto-Reply ON — NEXVORO will greet & reply to new viewer messages while active."
+            if (enabled) "Live Chat Auto-Reply ON — Nexvoro AI will greet & reply to new viewer messages while active."
             else "Live Chat Auto-Reply STOPPED."
         )
     }
@@ -2433,7 +2883,7 @@ class NexvoroViewModel(application: Application) : AndroidViewModel(application)
 
         autoRepliedLiveIds.add(candidate.id)
         runCatching {
-            val rawDraft = jarvisEngine.streamLiveChatAssist(
+            val rawDraft = assistantEngine.streamLiveChatAssist(
                 streamTitle = streamTitle,
                 viewerName = candidate.author,
                 viewerMessage = candidate.message,
