@@ -68,21 +68,26 @@ jobs:
             python3 - <<'PY'
           import base64, json, os
           raw = os.environ["GOOGLE_SERVICES_JSON"].strip()
+          data = None
           try:
               json.loads(raw)
               data = raw
           except Exception:
-              decoded = base64.b64decode("".join(raw.split())).decode("utf-8").strip()
-              json.loads(decoded)
-              data = decoded
-          with open("app/google-services.json", "w", encoding="utf-8") as f:
-              f.write(data)
-          print(f"Restored app/google-services.json from GitHub secret ({len(data)} bytes).")
+              try:
+                  decoded = base64.b64decode("".join(raw.split())).decode("utf-8").strip()
+                  json.loads(decoded)
+                  data = decoded
+              except Exception as e:
+                  print(f"::warning::GOOGLE_SERVICES_JSON secret could not be parsed as JSON ({e}). Continuing build without overwriting google-services.json.")
+          if data:
+              with open("app/google-services.json", "w", encoding="utf-8") as f:
+                  f.write(data)
+              print(f"Restored app/google-services.json from GitHub secret ({len(data)} bytes).")
           PY
           elif [ -f app/google-services.json ]; then
             echo "Using repository app/google-services.json."
           else
-            echo "::warning::app/google-services.json is not present. APK will still build cleanly, and you can add GOOGLE_SERVICES_JSON secret later to enable cloud Gemini AI."
+            echo "::warning::app/google-services.json is not present. APK will still build cleanly."
           fi
 
       - name: Build Nexvoro AI APK
@@ -94,53 +99,61 @@ jobs:
             --stacktrace \
             -Dorg.gradle.jvmargs="-Xmx4g -XX:MaxMetaspaceSize=1536m -Dfile.encoding=UTF-8"
 
-      - name: Rename ready-to-install APK
-        run: cp app/build/outputs/apk/debug/app-debug.apk NexvoroAI.apk
+      - name: Package uniquely versioned APK
+        run: |
+          VERSIONED_APK="NexvoroAI-v2.0-b${{ github.run_number }}.apk"
+          cp app/build/outputs/apk/debug/app-debug.apk "$VERSIONED_APK"
+          cp app/build/outputs/apk/debug/app-debug.apk NexvoroAI.apk
+          echo "VERSIONED_APK=$VERSIONED_APK" >> "$GITHUB_ENV"
+          echo "RELEASE_TAG=v2.0-b${{ github.run_number }}" >> "$GITHUB_ENV"
+          ls -lh "$VERSIONED_APK"
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: NexvoroAI-APK
-          path: NexvoroAI.apk
+          name: NexvoroAI-v2.0-b${{ github.run_number }}
+          path: ${{ env.VERSIONED_APK }}
           retention-days: 30
 
-      - name: Publish direct APK download on Releases
+      - name: Publish brand-new versioned Release on GitHub
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          RELEASE_TITLE="Nexvoro AI APK (Direct Download)"
-          RELEASE_NOTES="Download **NexvoroAI.apk** directly and tap **Install** on Android. Includes Nexvoro AI (16+ Modular Skills, Personal Room Memory, Hey Nexvoro Wake Word + Phone Commands, Live Weather & News Search, Camera Vision & OCR, Autonomous Agent Tasks, PIN & Fingerprint Safety Lock, Male/Female Neural Voice, Pro Coding Mode, AI Image & Video Generator, Viral Video Auto-Editor, and Google Sign-In)."
+          RELEASE_TITLE="Nexvoro AI v2.0 (Build #${{ github.run_number }} - No Login Required)"
+          RELEASE_NOTES="Download **${{ env.VERSIONED_APK }}** directly and tap **Install** on Android (uninstall any older Nexvoro app first). Includes: No-Login Instant Access, Unlocked Founder Admin Panel inside app, 16+ Modular Skills, Personal Room Memory, Hey Nexvoro Wake Word + Barge-In + Phone Commands, Live Weather & News Search, Camera Vision & 1-Tap OCR, Autonomous Agent Tasks, PIN & Fingerprint Safety Lock, Male/Female Neural Voice, Pro Coding Mode, AI Image & Video Generator, and Viral Video Auto-Editor."
+          gh release create "${{ env.RELEASE_TAG }}" "${{ env.VERSIONED_APK }}" NexvoroAI.apk \
+            --target "${{ github.sha }}" \
+            --latest \
+            --title "$RELEASE_TITLE" \
+            --notes "$RELEASE_NOTES"
+
+          # Also refresh legacy latest-apk tag if it exists so old links never serve an old APK
           if gh release view latest-apk >/dev/null 2>&1; then
-            gh release upload latest-apk NexvoroAI.apk --clobber
-            gh release edit latest-apk --latest --title "$RELEASE_TITLE" --notes "$RELEASE_NOTES"
-          else
-            gh release create latest-apk NexvoroAI.apk \
-              --target "${{ github.sha }}" \
-              --latest \
-              --title "$RELEASE_TITLE" \
-              --notes "$RELEASE_NOTES"
+            gh release upload latest-apk NexvoroAI.apk "${{ env.VERSIONED_APK }}" --clobber || true
+            gh release edit latest-apk --title "$RELEASE_TITLE" --notes "$RELEASE_NOTES" || true
           fi
 
-      - name: Update README with direct Download APK button
+      - name: Update README with fresh versioned Download APK button
         run: |
-          DIRECT_URL="https://github.com/${{ github.repository }}/releases/download/latest-apk/NexvoroAI.apk"
-          RELEASES_URL="https://github.com/${{ github.repository }}/releases/tag/latest-apk"
+          DIRECT_URL="https://github.com/${{ github.repository }}/releases/download/${{ env.RELEASE_TAG }}/${{ env.VERSIONED_APK }}"
+          RELEASES_URL="https://github.com/${{ github.repository }}/releases/tag/${{ env.RELEASE_TAG }}"
+          BADGE_LABEL="v2.0_Build_${{ github.run_number }}"
           if [ -f README.md ]; then
-            python3 - "$DIRECT_URL" "$RELEASES_URL" <<'PY'
+            python3 - "$DIRECT_URL" "$RELEASES_URL" "$BADGE_LABEL" "${{ env.VERSIONED_APK }}" <<'PY'
           import re, sys
-          direct_url, releases_url = sys.argv[1], sys.argv[2]
+          direct_url, releases_url, badge_label, apk_name = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4]
           with open("README.md", "r", encoding="utf-8") as f:
               content = f.read()
           btn_block = (
               "<!-- APK_DOWNLOAD_BUTTON_START -->\n"
               f'<a href="{direct_url}">\n'
-              '  <img src="https://img.shields.io/badge/DOWNLOAD_APK-NexvoroAI.apk-00C853?style=for-the-badge&logo=android&logoColor=white" alt="Download NexvoroAI.apk" height="58" />\n'
+              f'  <img src="https://img.shields.io/badge/DOWNLOAD_APK-{badge_label}-00C853?style=for-the-badge&logo=android&logoColor=white" alt="Download {apk_name}" height="58" />\n'
               "</a>\n"
               "<!-- APK_DOWNLOAD_BUTTON_END -->"
           )
           note_block = (
               "<!-- APK_DOWNLOAD_NOTE_START -->\n"
-              f'*Tap **DOWNLOAD APK** above to download `NexvoroAI.apk` directly ([all releases]({releases_url})), then tap **Install** in Downloads or ZArchiver.*\n'
+              f'*Tap **DOWNLOAD APK** above to download `{apk_name}` directly ([all releases]({releases_url})), then tap **Install** in Downloads or ZArchiver.*\n'
               "<!-- APK_DOWNLOAD_NOTE_END -->"
           )
           content = re.sub(
@@ -162,7 +175,7 @@ jobs:
             git config user.email "github-actions[bot]@users.noreply.github.com"
             git add README.md
             if ! git diff --cached --quiet; then
-              git commit -m "Update direct NexvoroAI.apk download button [skip ci]" || true
+              git commit -m "Update direct download button to ${{ env.VERSIONED_APK }} [skip ci]" || true
               git push || true
             fi
           fi
