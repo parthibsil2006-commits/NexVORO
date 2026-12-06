@@ -9,8 +9,8 @@
 <br />
 
 <!-- APK_DOWNLOAD_BUTTON_START -->
-<a href="https://github.com/parthibsil2006-commits/NexVORO/releases/latest">
-  <img src="https://img.shields.io/badge/DOWNLOAD_APK-NexvoroAI_v2.0-00C853?style=for-the-badge&logo=android&logoColor=white" alt="Download NexvoroAI v2.0 APK" height="58" />
+<a href="https://github.com/parthibsil2006-commits/NexVORO/releases/download/v2.0-b16/NexvoroAI-v2.0-b16.apk">
+  <img src="https://img.shields.io/badge/DOWNLOAD_APK-v2.0_Build_16-00C853?style=for-the-badge&logo=android&logoColor=white" alt="Download NexvoroAI-v2.0-b16.apk" height="58" />
 </a>
 <!-- APK_DOWNLOAD_BUTTON_END -->
 
@@ -18,7 +18,7 @@
 <br />
 
 <!-- APK_DOWNLOAD_NOTE_START -->
-*Tap **DOWNLOAD APK** above after GitHub Actions shows a green checkmark to get the latest `NexvoroAI-v2.0-b*.apk` ([all releases](https://github.com/parthibsil2006-commits/NexVORO/releases)), then tap **Install**.*
+*Tap **DOWNLOAD APK** above to download `NexvoroAI-v2.0-b16.apk` directly ([all releases](https://github.com/parthibsil2006-commits/NexVORO/releases/tag/v2.0-b16)), then tap **Install** in Downloads or ZArchiver.*
 <!-- APK_DOWNLOAD_NOTE_END -->
 
 <br />
